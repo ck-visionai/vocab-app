@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16102A">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://freedictionaryapi.com https://api.tatoeba.org https://en.wikipedia.org https://zh.wikipedia.org https://commons.wikimedia.org; media-src https://translate.googleapis.com https://dict.youdao.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="Look up English and Chinese words and sentences. Get the dictionary definition, a plain-language explanation, a clear voice, and a visual usage map.">
+  <title>WordLens — Understand any English or Chinese word</title>
+  <link rel="canonical" href="https://wordlens-9qt.pages.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="WordLens — Understand any English or Chinese word">
+  <meta property="og:description" content="Look up English and Chinese words and sentences. Get the dictionary definition, a plain-language explanation, a clear voice, and a visual usage map.">
+  <meta property="og:url" content="https://wordlens-9qt.pages.dev/">
+  <meta property="og:site_name" content="WordLens">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./" aria-label="WordLens home">
+        <span class="brand-mark" aria-hidden="true">W</span>
+        <span>WordLens</span>
+      </a>
+      <div class="topbar-right">
+        <span class="topbar-lang" role="group" aria-label="Input language">
+          <button type="button" class="lang-btn is-active" data-lang="en" aria-pressed="true">Eng</button>
+          <button type="button" class="lang-btn" data-lang="zh" aria-pressed="false">中文</button>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="searchView">
+    <section class="hero" aria-labelledby="heroTitle">
+      <h1 id="heroTitle">Understand any word,<br><em>in two languages.</em></h1>
+      <p class="sub">Type a word or a sentence in English or Chinese. See the dictionary meaning, a simple explanation, hear it read aloud, and follow a visual usage map.</p>
+
+      <div class="hero-visual" aria-hidden="true">
+        <span class="orb orb-1"></span>
+        <span class="orb orb-2"></span>
+        <span class="orb orb-3"></span>
+        <span class="float-chip fc-1"><span class="fc-word">serendipity</span><span class="fc-sub">/ˌser.ənˈdɪp.ə.ti/</span></span>
+        <span class="float-chip fc-2"><span class="fc-word zh">组屋</span><span class="fc-sub">zǔ wū · HDB flats</span></span>
+        <span class="float-chip fc-3"><span class="fc-word">shiok</span><span class="fc-sub">adj. · Singapore</span></span>
+        <span class="float-chip fc-4"><span class="fc-word zh">学霸</span><span class="fc-sub">xué bà · top student</span></span>
+        <span class="float-chip fc-5"><span class="fc-word">hawker centre</span><span class="fc-sub">n. · 小贩中心</span></span>
+        <svg class="hero-mascot" viewBox="0 0 120 120" width="112" height="112">
+          <defs>
+            <linearGradient id="orbGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#8B7CFF"/><stop offset=".55" stop-color="#FF7A59"/><stop offset="1" stop-color="#F5C451"/>
+            </linearGradient>
+          </defs>
+          <path d="M97 6l2.6 7 7 2.6-7 2.6L97 25l-2.6-6.8-7-2.6 7-2.6L97 6Z" fill="#F5C451"/>
+          <circle cx="60" cy="64" r="44" fill="url(#orbGrad)"/>
+          <circle cx="60" cy="64" r="44" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
+          <circle cx="45" cy="58" r="5" fill="#1B1233"/>
+          <circle cx="75" cy="58" r="5" fill="#1B1233"/>
+          <path d="M47 75c4 5 22 5 26 0" stroke="#1B1233" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <circle cx="37" cy="71" r="6" fill="#FFB199" opacity=".85"/>
+          <circle cx="83" cy="71" r="6" fill="#FFB199" opacity=".85"/>
+        </svg>
+      </div>
+
+      <form id="searchForm" class="search-card" role="search" aria-label="Dictionary lookup" novalidate>
+        <div class="search-top">
+          <div class="lang-toggle" role="group" aria-label="Input language">
+            <button type="button" class="lang-btn is-active" data-lang="en" aria-pressed="true">Eng</button>
+            <button type="button" class="lang-btn" data-lang="zh" aria-pressed="false">中文</button>
+          </div>
+          <span class="search-hint" id="langHint">Detects English or Chinese for you</span>
+        </div>
+        <div class="search-row">
+          <span class="search-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+          </span>
+          <input id="term" name="term" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Type a word or sentence…" aria-label="Word or sentence">
+          <kbd class="kbd" aria-hidden="true">/</kbd>
+          <button type="button" id="clearBtn" class="clear-btn" aria-label="Clear" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+          <button type="submit" class="btn-go">Look up</button>
+        </div>
+        <div id="pinyinBar" class="pinyin-bar" hidden></div>
+        <div id="engBar" class="pinyin-bar eng-bar" hidden></div>
+      </form>
+
+      <div class="how-steps" id="howSteps" aria-label="How to use WordLens">
+        <div class="how-step"><span class="how-num" aria-hidden="true">1</span><div><strong>Type a word</strong><p>English, 中文, or pinyin like <em>kai xing</em> → 开心</p></div></div>
+        <div class="how-step"><span class="how-num" aria-hidden="true">2</span><div><strong>Hear it, see it</strong><p>Voice, picture and example sentences</p></div></div>
+        <div class="how-step"><span class="how-num" aria-hidden="true">3</span><div><strong>Save &amp; play</strong><p>Lookups save automatically — quiz yourself in Play</p></div></div>
+      </div>
+    </section>
+
+    <section id="status" class="status" aria-live="polite" hidden></section>
+    <section id="result" class="result" hidden></section>
+    </div><!-- /searchView -->
+
+    <section id="quizSection" class="quiz" aria-label="Review game" hidden>
+      <div id="quizRoot"></div>
+    </section>
+
+    <section id="savedSection" class="saved" aria-labelledby="savedTitle" hidden>
+      <div class="saved-head">
+        <div>
+          <h2 id="savedTitle" class="saved-title">Saved words</h2>
+          <p class="saved-sub">Words and sentences you looked up. They stay in this browser for your review.</p>
+        </div>
+        <button type="button" class="ghost-btn saved-clear" id="savedClear">Clear all</button>
+      </div>
+      <ul id="savedList" class="saved-list"></ul>
+    </section>
+
+    <noscript>
+      <p class="noscript-note">WordLens needs JavaScript to look up words. Please turn on JavaScript in your browser and reload the page.</p>
+    </noscript>
+  </main>
+
+  <footer class="footer">
+    <button type="button" class="ghost-btn sources-toggle" id="sourcesToggle" aria-expanded="false" aria-controls="sourcesText">About &amp; sources <span class="sources-chevron" aria-hidden="true">▾</span></button>
+    <p id="sourcesText" class="sources-text" hidden>Definitions: offline <a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noopener">ECDICT</a> (English, MIT) and <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">CC-CEDICT</a> (Chinese, CC BY-SA 4.0, MDBG), shown in simplified Chinese. Chinese lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT), with an optional tap-only online check of a community Wiktionary dictionary (freedictionaryapi.com, CC BY-SA) that puts British and Singapore senses first, plus a link to the authoritative British entry at Oxford Learner's. Every lookup is saved in this browser, and the Review game quizzes those saved words (multiple choice, flashcards, and matching) with spaced repetition, XP, levels, and a daily streak. Voice: text-to-speech audio from Youdao and Google Translate, spoken for the exact word or sentence shown, with your browser's built-in speech as fallback. Pictures: Wikipedia and Wikimedia Commons (with creator and license credit on each image). Sample sentences: from Tatoeba (CC BY 2.0 FR). The plain explanation is built from the dictionary definition with simple wording rules. It is a study aid, not an official entry. <button type="button" class="link-btn" id="attributionsOpen">Attributions</button></p>
+  </footer>
+
+  <dialog id="attributionsDialog" class="attr-dialog" aria-labelledby="attrTitle">
+    <div class="attr-head">
+      <h2 id="attrTitle">Attributions</h2>
+      <button type="button" class="attr-close" id="attributionsClose" aria-label="Close attributions">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="attr-body">
+      <h3>Offline dictionary files</h3>
+      <ul>
+        <li><strong>ECDICT</strong> (English–Chinese data, and the lemma list that links inflected forms such as “ran” to their base word “run”) by skywind3000 — MIT License. Filtered to common words: Oxford 3000, or BNC / COCA frequency rank 30,000 or better. <a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noopener">github.com/skywind3000/ECDICT</a></li>
+        <li><strong>CC-CEDICT</strong> (Chinese–English data) by MDBG and contributors — Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Simplified Chinese headwords with numbered pinyin and English glosses. <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">mdbg.net</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></li>
+      </ul>
+      <h3>Online services (pictures, examples, voice)</h3>
+      <p>Chinese dictionary lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT); the “Check the online community dictionary” and “More senses online” buttons fetch the service below only when tapped. The other services load a picture, example sentences, and spoken audio after a result is shown.</p>
+      <ul>
+        <li><strong>freedictionaryapi.com</strong> — community dictionary data derived from English Wiktionary (CC BY-SA 4.0), fetched only on tap for English words ECDICT misses or for extra British/Singapore senses. Authoritative British learner entries: <a href="https://www.oxfordlearnersdictionaries.com/" target="_blank" rel="noopener">Oxford Learner's Dictionaries</a> (free).</li>
+        <li><strong>jieba</strong> (MIT License) — word-frequency data used only to rank Chinese pinyin candidates (most common first) in the built-in pinyin input; the Chinese word segmenter is likewise based on jieba. <a href="https://github.com/fxsjy/jieba" target="_blank" rel="noopener">github.com/fxsjy/jieba</a></li>
+        <li><strong>Tatoeba</strong> — example sentences (CC BY 2.0 FR). <a href="https://tatoeba.org" target="_blank" rel="noopener">tatoeba.org</a></li>
+        <li><strong>Wikipedia and Wikimedia Commons</strong> — pictures and captions; creator and license credit are shown on each image.</li>
+        <li><strong>Youdao and Google Translate text-to-speech</strong> — spoken audio for the exact text shown; browser speech synthesis is the fallback.</li>
+        <li><strong>Google Fonts</strong> — page fonts.</li>
+      </ul>
+    </div>
+  </dialog>
+
+  <nav class="bottom-nav" aria-label="Main">
+    <button type="button" class="nav-btn is-active" data-nav="search" aria-current="page">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+      <span>Search</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="saved" id="savedJump">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20V4Z"/></svg>
+      <span>Saved</span><span class="nav-count" id="savedCount">0</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="quiz" id="quizJump" aria-label="Review game">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4a2 2 0 0 0 0 4h3"/><path d="M17 6h3a2 2 0 0 1 0 4h-3"/></svg>
+      <span>Play</span>
+    </button>
+  </nav>
+
+  <script src="vendor/t2s-map.js"></script>
+  <script src="vendor/zh-seg.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

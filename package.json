@@ -1,0 +1,20 @@
+{
+  "name": "wordlens",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bilingual English/Chinese dictionary lookup with plain explanations, voice, and a visual usage map.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check app.js && node --check server.mjs && node --check scripts/build.mjs",
+    "build": "node scripts/build.mjs",
+    "build:dict": "python3 scripts/build_dictionaries.py",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name wordlens --branch main --commit-dirty=true"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}
