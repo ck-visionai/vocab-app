@@ -1584,6 +1584,9 @@ main {
 }
 @media (max-width: 760px) {
   .hero-visual { position: relative; inset: auto; height: 118px; margin: 4px 0 2px; }
+  /* orb-2 bleeds 60px past the hero on desktop; on phones that pushed
+     scrollWidth past the viewport, so pull it back inside here. */
+  .orb-2 { right: -12px; }
   .hero-mascot { width: 70px; height: 70px; left: calc(50% - 35px); right: auto; top: 18px; bottom: auto; }
   .fc-1 { top: 10px; left: 0; --r: -5deg; }
   .fc-2 { top: 2px; right: 0; --r: 4deg; }
@@ -1876,7 +1879,22 @@ main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
   .quiz-tab.is-active:hover { color: #2A1608; }
 }
 
-/* ---------- footer sources toggle ---------- */
+/* ---------- footer sources toggle (button lives in the top bar) ---------- */
+/* The shared .ghost-btn sizing (46px, 20px side padding) is too wide
+   for the top bar next to the brand and the Eng/中文 pill on small
+   phones, so the top-bar instance is compact like the language pill. */
+.topbar .sources-toggle {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: .74rem;
+  font-weight: 700;
+  gap: 6px;
+  white-space: nowrap;
+  flex: none;
+}
+@media (max-width: 480px) {
+  .topbar .sources-toggle { padding: 6px 10px; font-size: .7rem; }
+}
 .sources-toggle { display: inline-flex; align-items: center; gap: 7px; }
 .sources-chevron { display: inline-block; font-size: .7rem; transition: transform .2s; }
 .sources-toggle[aria-expanded="true"] .sources-chevron { transform: rotate(180deg); }

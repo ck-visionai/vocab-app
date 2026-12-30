@@ -1319,7 +1319,7 @@
     const body = $('#samplesBody');
     if (!body) return;
     if (!samples || !samples.length) {
-      body.innerHTML = '<p class="empty">No Secondary 1–4 level example sentences found for this word yet.</p>';
+      body.innerHTML = '<p class="empty">No example sentences found for this word yet.</p>';
       return;
     }
     const zh = lang === 'zh';
@@ -1329,13 +1329,25 @@
         ${s.translation ? `<p class="sample-trans${zh ? '' : ' zh'}" lang="${zh ? 'en' : 'zh-Hans'}">${esc(s.translation)}</p>` : ''}
         ${canListen ? `<button type="button" class="sample-listen" data-speak="${esc(s.text)}" data-lang="${lang}" aria-label="Listen to ${esc(s.text)}">${SPEAKER_SVG}<span>Hear it</span></button>` : ''}
       </li>`).join('')}</ol>
-      <p class="fine">Secondary 1–4 level (Singapore MOE standard) — short, simple sentences ranked by level. Use Hear it to listen.${hasTrans ? ' Translations are machine made.' : ''} Examples from <a href="https://tatoeba.org" target="_blank" rel="noopener">Tatoeba</a> (CC BY 2.0 FR).</p>`;
+      <p class="fine">Standard examples showing natural, everyday usage. Use Hear it to listen.${hasTrans ? ' Translations are machine made.' : ''} Examples from <a href="https://tatoeba.org" target="_blank" rel="noopener">Tatoeba</a> (CC BY 2.0 FR).</p>`;
   }
 
-  /* Example sentences are ranked for Secondary 1-4 level (Singapore MOE
-     standard): short sentences, mostly common (Oxford 3000 / everyday)
-     vocabulary, few rare words or names. Tatoeba relevance order alone
-     surfaces fragments like "Happy." — these scores filter them out. */
+  // Standard example sentences: complete, natural sentences in wide
+  // everyday use, with fragments such as "Happy." / "谢谢！" filtered
+  // out. Tatoeba relevance order alone surfaces fragments like
+  // "I regret leaving." — these scores rank fuller, common-vocabulary
+  // sentences first; dictionary examples get a small boost.
+  function isCompleteSample(text, lang) {
+    const t = cleanText(text);
+    if (!t) return false;
+    if (lang === 'zh') {
+      const chars = [...t].filter((c) => /[\u3400-\u9FFF]/.test(c));
+      return chars.length >= 4 && chars.length <= 60 && /[。！？…]["'”’」』)]*$/.test(t);
+    }
+    const words = t.toLowerCase().match(/[a-z][a-z'\-]*/g) || [];
+    return words.length >= 3 && words.length <= 30 && /[.!?]["'”’)]*$/.test(t);
+  }
+
   function sentenceWords(text) {
     return String(text || '').toLowerCase().match(/[a-z][a-z'\-]*/g) || [];
   }
@@ -1343,7 +1355,7 @@
   function scoreEnglishSentence(text, target, dict) {
     const t = cleanText(text);
     const words = sentenceWords(t);
-    if (words.length < 4 || words.length > 18) return null;
+    if (words.length < 4 || words.length > 25) return null;
     if (!/[.!?]["'”’)]*$/.test(t)) return null;
     if (/\d|https?:|www\./i.test(t)) return null;
     const toks = t.split(/\s+/).filter(Boolean);
@@ -1355,7 +1367,7 @@
     if (proper > 2) return null;
     const targetLow = cleanText(target).toLowerCase();
     const targetStem = targetLow.replace(/e$/, '');
-    const isTarget = (w) => w === targetLow || w === targetLow + 's' || w === targetLow + 'es' || w === targetLow + 'd' || w === targetLow + 'ed' || w === targetLow + 'ing' || w === targetStem + 'ing';
+    const isTarget = (w) => (w.startsWith(targetLow) && w.length - targetLow.length <= 4) || w === targetStem + 'ing';
     let known = 0; let oxford = 0; let unknown = 0;
     for (const w of words) {
       if (isTarget(w)) { known += 1; continue; }
@@ -1364,7 +1376,7 @@
       else if (dict) unknown += 1;
       else known += 1;
     }
-    if (dict && words.length && unknown / words.length > 0.25) return null;
+    if (dict && words.length && unknown / words.length > 0.35) return null;
     const avgLen = words.reduce((a, w) => a + w.length, 0) / Math.max(1, words.length);
     return oxford * 3 + known * 2 - unknown * 8 - Math.abs(words.length - 10) * 1.2 - Math.max(0, avgLen - 5.2) * 6 - proper * 4;
   }
@@ -1372,16 +1384,16 @@
   function scoreChineseSentence(text, target, dict) {
     const t = cleanText(text);
     const chars = [...t].filter((c) => /[\u3400-\u9FFF]/.test(c));
-    if (chars.length < 4 || chars.length > 28) return null;
+    if (chars.length < 5 || chars.length > 40) return null;
     if (!/[。！？…]["'”’」』)]*$/.test(t)) return null;
     let rare = 0;
     if (dict) {
       for (const ch of chars) {
         if (!Object.prototype.hasOwnProperty.call(dict, ch) && !String(target).includes(ch)) rare += 1;
       }
-      if (rare > 1) return null;
+      if (rare > 2) return null;
     }
-    return 20 - Math.abs(chars.length - 10) - rare * 8;
+    return 20 - Math.abs(chars.length - 12) - rare * 8;
   }
 
   function scoreSampleSentence(text, lang, word, dict) {
@@ -1406,6 +1418,7 @@
         pool.push(t);
       };
       for (const ex of (model.sampleExamples || [])) pushPool(ex);
+      const dictExampleCount = pool.length;
       try {
         const url = 'https://api.tatoeba.org/unstable/sentences?lang=' + (zh ? 'cmn' : 'eng') +
           '&q=' + encodeURIComponent(word) + '&sort=relevance&limit=50';
@@ -1419,7 +1432,7 @@
             if (!text.includes(word) || text.length < 3 || text.length > 70) continue;
           } else {
             if (text.length < 6 || text.length > 140) continue;
-            const reWord = new RegExp('(^|[^A-Za-z])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z]|$)', 'i');
+            const reWord = new RegExp('(^|[^A-Za-z])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:s|es|d|ed|ing|ful)?([^A-Za-z]|$)', 'i');
             if (!reWord.test(text)) continue;
           }
           pushPool(text);
@@ -1430,10 +1443,18 @@
       try { dict = zh ? await loadZhDict() : await loadEnDict(); } catch (_) { dict = null; }
       if (req !== state.requestId) return;
       const scored = pool
-        .map((text) => ({ text, score: scoreSampleSentence(text, lang, word, dict) }))
+        .map((text, idx) => {
+          const base = scoreSampleSentence(text, lang, word, dict);
+          return { text, idx, score: base === null ? null : base + (idx < dictExampleCount ? 6 : 0) };
+        })
         .filter((s) => s.score !== null)
-        .sort((a, b) => (b.score - a.score) || (a.text.length - b.text.length));
-      const samples = scored.slice(0, 4).map((s) => ({ text: s.text, translation: null }));
+        .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+      // If ranking filtered everything out (rare words), fall back to
+      // the first complete sentences in relevance order.
+      const picked = scored.length
+        ? scored.slice(0, 4).map((s) => s.text)
+        : pool.filter((text) => isCompleteSample(text, lang)).slice(0, 4);
+      const samples = picked.map((text) => ({ text, translation: null }));
       // Examples load without translations (offline dictionaries carry none).
       state.samples = { model, samples, lang, word, zh };
       renderSamplesBody(samples, lang, word);
@@ -2844,8 +2865,8 @@
   /* ============================================================
      Init
      ============================================================ */
-  // Attributions dialog: open from the footer, close with the button, Escape, or a backdrop click.
-  // Footer sources text lives behind an "About & sources" button.
+  // Attributions dialog: open from the footer sources text, close with the button, Escape, or a backdrop click.
+  // The footer sources text lives behind the top-bar "About & sources" button.
   const sourcesToggle = $('#sourcesToggle');
   const sourcesText = $('#sourcesText');
   if (sourcesToggle && sourcesText) {
@@ -2853,6 +2874,7 @@
       const willShow = sourcesText.hidden;
       sourcesText.hidden = !willShow;
       sourcesToggle.setAttribute('aria-expanded', String(willShow));
+      if (willShow) sourcesText.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
     });
   }
 
