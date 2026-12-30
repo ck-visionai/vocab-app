@@ -152,6 +152,7 @@
   const quizJump = $('#quizJump');
   const pinyinBarEl = $('#pinyinBar');
   const engBarEl = $('#engBar');
+  const crossLangBarEl = $('#crossLangBar');
   const howStepsEl = $('#howSteps');
 
   const PLACEHOLDER = {
@@ -2461,8 +2462,10 @@
     stopSpeaking();
     if (state.view !== 'search') showView('search');
     pinyinToken += 1;
+    crossLangToken += 1;
     if (pinyinBarEl) pinyinBarEl.hidden = true;
     if (engBarEl) engBarEl.hidden = true;
+    if (crossLangBarEl) { crossLangBarEl.hidden = true; crossLangBarEl.innerHTML = ''; }
     const req = ++state.requestId;
     state.current = null;
     state.samples = null;
@@ -2521,6 +2524,84 @@
     try { return localStorage.getItem('wordlens.lang.v1') === 'zh' ? 'zh' : 'en'; } catch (_) { return 'en'; }
   }
 
+  // Cross-language prompt on toggle: if the search box still holds a
+  // word from the other language (for example "importance" typed in
+  // Eng mode, then the user switches to 中文), look up its translation
+  // in the offline dictionary and offer it as a tappable chip. Tapping
+  // loads that word's entry in the new language. The typed text itself
+  // is never changed by switching.
+  let crossLangToken = 0;
+  function zhCandidatesFromEnEntry(entry) {
+    const lines = splitEcdictLines(entry.t)
+      .map((line) => line.replace(/^([a-z]{1,6}\.)\s*/i, '').replace(/^\[[^\]]*\]\s*/, '').trim())
+      .filter(Boolean);
+    const segs = [];
+    for (const seg of lines.join('\n').split(/[,，、；\n]/)) {
+      const t = cleanText(seg);
+      if (t && /[\u3400-\u9FFF]/.test(t) && !segs.includes(t)) segs.push(t);
+    }
+    return segs.slice(0, 6);
+  }
+
+  async function crossLangPromptForToggle() {
+    const token = ++crossLangToken;
+    const bar = crossLangBarEl;
+    if (!bar || !input) return;
+    bar.hidden = true;
+    bar.innerHTML = '';
+    const raw = cleanText(input.value || '');
+    if (!raw) return;
+    const lang = state.langPref;
+    let chips = [];
+    let label = '';
+    try {
+      if (lang === 'zh' && /^[A-Za-z][A-Za-z'\-]*$/.test(raw)) {
+        const hit = await lookupEnglishOffline(raw.toLowerCase());
+        if (!hit) return;
+        const validated = [];
+        for (const seg of zhCandidatesFromEnEntry(hit.entry)) {
+          const readings = await lookupChineseOffline(seg).catch(() => null);
+          if (!readings) continue;
+          const glosses = readings.flatMap((r) => r.def || []).map((g) => cleanText(g).toLowerCase());
+          const exact = glosses.some((g) => g === raw.toLowerCase() || g.split(/[;,(]/)[0].trim() === raw.toLowerCase());
+          validated.push({ text: seg, exact });
+          if (validated.length >= 3 && exact) break;
+        }
+        // Exact-gloss matches first (importance -> 重要性, whose gloss
+        // is "importance"), then ECDICT order; stable sort keeps order.
+        validated.sort((a, b) => (b.exact === a.exact ? 0 : (a.exact ? -1 : 1)));
+        chips = validated.slice(0, 3).map((v) => ({ text: v.text, lang: 'zh' }));
+        label = `“${raw}” in 中文：`;
+      } else if (lang === 'en' && /^[\u3400-\u9FFF]+$/.test(raw.replace(/\s+/g, ''))) {
+        const compact = raw.replace(/\s+/g, '');
+        const readings = await lookupChineseOffline(compact);
+        if (!readings || !readings.length) return;
+        const cands = [];
+        for (const gloss of (readings[0].def || []).slice(0, 3)) {
+          const core = cleanText(gloss)
+            .replace(/^to feel\s+/i, '')
+            .replace(/^to be\s+/i, '')
+            .replace(/^to\s+/i, '')
+            .replace(/^(a|an|the)\s+/i, '')
+            .split(/[;,(]/)[0].trim().toLowerCase();
+          const words = core.split(/\s+/).filter(Boolean);
+          const cand = words.length === 1 ? core : (words.length === 2 && words[0] === 'feel' ? words[1] : null);
+          if (cand && /^[a-z][a-z'\-]*$/.test(cand) && !cands.includes(cand)) cands.push(cand);
+        }
+        for (const cand of cands) {
+          const hit = await lookupEnglishOffline(cand).catch(() => null);
+          if (hit) chips.push({ text: cand, lang: 'en' });
+          if (chips.length >= 3) break;
+        }
+        label = `“${compact}” in English:`;
+      }
+    } catch (_) { return; }
+    if (token !== crossLangToken || !chips.length) return;
+    bar.innerHTML = `<span class="pinyin-label">${esc(label)}</span>` + chips.map((c) =>
+      `<button type="button" class="pinyin-chip eng-chip" data-crosslang="${esc(c.text)}" data-crosslang-lang="${esc(c.lang)}" lang="${c.lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(c.text)}</button>`).join('');
+    bar.hidden = false;
+  }
+
   // Two-way Eng/中文 switch. Switching never touches text already typed.
   function setLangPref(lang) {
     state.langPref = lang === 'zh' ? 'zh' : 'en';
@@ -2542,6 +2623,8 @@
     }
     // The toggle also filters the Saved tab to this language only.
     renderSaved();
+    // Offer the typed word's translation in the new language, if any.
+    crossLangPromptForToggle();
   }
 
   if (savedSearchEl) {
@@ -2576,6 +2659,8 @@
 
   input.addEventListener('input', () => {
     clearBtn.hidden = !input.value.trim();
+    crossLangToken += 1;
+    if (crossLangBarEl) { crossLangBarEl.hidden = true; crossLangBarEl.innerHTML = ''; }
     schedulePinyinBar();
     scheduleEngBar();
   });
@@ -2701,6 +2786,19 @@
         if (engBarEl) { engBarEl.hidden = true; engBarEl.innerHTML = ''; }
         runLookup(input.value);
       }
+      return;
+    }
+
+    const crossChip = target.closest('[data-crosslang]');
+    if (crossChip) {
+      const q = crossChip.dataset.crosslang || '';
+      const crossLang = crossChip.dataset.crosslangLang || '';
+      if (crossLang === 'en' || crossLang === 'zh') setLangPref(crossLang);
+      crossLangToken += 1;
+      if (crossLangBarEl) { crossLangBarEl.hidden = true; crossLangBarEl.innerHTML = ''; }
+      input.value = q;
+      clearBtn.hidden = !q.trim();
+      runLookup(q);
       return;
     }
 
