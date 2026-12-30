@@ -119,7 +119,6 @@
   const MAP_SVG = ICON('<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.2 6H14a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h3.8"/>');
   const SEARCH_SVG = ICON('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>');
   const UP_SVG = ICON('<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>');
-  const PICTURE_SVG = ICON('<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/>');
   const TRASH_SVG = ICON('<path d="M5 7h14"/><path d="M10 7V5h4v2"/><path d="M7 7l1 12h8l1-12"/><path d="M10 11v5"/><path d="M14 11v5"/>');
   const FLAME_SVG = ICON('<path d="M12 3c1 3-1.5 4.5-1.5 6.5a2.5 2.5 0 0 0 5 0c0-1-.5-1.8-.5-1.8s2.5 1.7 2.5 4.3a5.5 5.5 0 0 1-11 0C6.5 8 10 6 12 3Z"/>');
   const TROPHY_SVG = ICON('<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4a2 2 0 0 0 0 4h3"/><path d="M17 6h3a2 2 0 0 1 0 4h-3"/>');
@@ -142,6 +141,9 @@
   const langHint = $('#langHint');
   const savedSection = $('#savedSection');
   const savedList = $('#savedList');
+  const savedSearchEl = $('#savedSearch');
+  const savedSearchRow = $('#savedSearchRow');
+  const savedCountNote = $('#savedCountNote');
   const savedJump = $('#savedJump');
   const savedCount = $('#savedCount');
   const savedClear = $('#savedClear');
@@ -631,6 +633,99 @@
     return engSuggestPromise;
   }
 
+  // Near-miss suggestions for a word that is not in the dictionary:
+  // prefix completions first, then small edit distances over the
+  // frequency-ordered English list, most common first.
+  function editDistanceCapped(a, b, max) {
+    const al = a.length;
+    const bl = b.length;
+    if (Math.abs(al - bl) > max) return max + 1;
+    let prev = Array.from({ length: bl + 1 }, (_, i) => i);
+    for (let i = 1; i <= al; i++) {
+      const cur = [i];
+      let rowMin = i;
+      for (let j = 1; j <= bl; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (cur[j] < rowMin) rowMin = cur[j];
+      }
+      if (rowMin > max) return max + 1;
+      prev = cur;
+    }
+    return prev[bl];
+  }
+
+  async function englishSuggestions(word) {
+    const w = cleanText(word).toLowerCase().replace(/[^a-z'\-]/g, '');
+    if (w.length < 3) return [];
+    let list = [];
+    try { list = await loadEnSuggest(); } catch (_) { return []; }
+    if (!Array.isArray(list)) return [];
+    const maxD = w.length <= 4 ? 2 : (w.length <= 7 ? 2 : 3);
+    const scored = [];
+    for (let idx = 0; idx < list.length; idx++) {
+      const cand = list[idx];
+      if (!cand || cand === w) continue;
+      if (cand.startsWith(w)) { scored.push({ w: cand, d: 0, adj: 0, idx }); continue; }
+      if (Math.abs(cand.length - w.length) > maxD) continue;
+      const d = editDistanceCapped(w, cand, maxD);
+      if (d > maxD) continue;
+      // Rank intended words above merely similar short words: a
+      // candidate containing the whole typed string ("gret" in
+      // "regret") or sharing a 3+ letter prefix ("regt" -> "regret")
+      // gets a head start over unrelated distance-1 words ("rest").
+      let adj = d;
+      if (cand.includes(w)) adj = d - 2;
+      else {
+        let lcp = 0;
+        while (lcp < w.length && lcp < cand.length && w[lcp] === cand[lcp]) lcp++;
+        if (lcp >= 3) adj = d - 1;
+      }
+      scored.push({ w: cand, d, adj, idx });
+    }
+    scored.sort((a, b) => (a.adj - b.adj) || (a.idx - b.idx));
+    return scored.slice(0, 6).map((s) => s.w);
+  }
+
+  // Suggestions for a Chinese-mode miss: near-miss English words for any
+  // Latin run (typing English in 中文 mode), plus real dictionary words
+  // hiding inside the input (segmenter sub-words, then single characters).
+  async function zhSuggestions(text) {
+    const simp = toSimplified(cleanText(text));
+    const out = [];
+    const seen = new Set();
+    const push = (t, lang) => {
+      const key = lang + ':' + t;
+      if (t && t !== simp && !seen.has(key)) { seen.add(key); out.push({ text: t, lang }); }
+    };
+    const latinRuns = simp.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
+    for (const run of latinRuns) {
+      for (const w of await englishSuggestions(run)) push(w, 'en');
+    }
+    let dict = null;
+    try { dict = await loadZhDict(); } catch (_) { dict = null; }
+    if (dict) {
+      for (const chip of zhSentenceChips(simp)) {
+        if (Object.prototype.hasOwnProperty.call(dict, chip.text)) push(chip.text, 'zh');
+      }
+      for (const ch of [...simp]) {
+        if (/[\u3400-\u9FFF]/.test(ch) && Object.prototype.hasOwnProperty.call(dict, ch)) push(ch, 'zh');
+      }
+    }
+    return out.slice(0, 6);
+  }
+
+  async function notFoundSuggestions(text, lang) {
+    const t = cleanText(text);
+    const hasCjk = /[\u3400-\u9FFF]/.test(t);
+    if (lang === 'zh' || hasCjk) return zhSuggestions(t);
+    if (/[A-Za-z]/.test(t)) {
+      const first = t.split(/\s+/).filter(Boolean)[0] || '';
+      return (await englishSuggestions(first)).map((w) => ({ text: w, lang: 'en' }));
+    }
+    return [];
+  }
+
   async function refreshEngBar() {
     if (!engBarEl) return;
     const token = ++engToken;
@@ -857,7 +952,9 @@
       const hit = await lookupEnglishOffline(key);
       if (hit) return extractEnglishWordOffline(hit.key, hit.entry, hit.base);
       // Two-word phrases that are not in the offline set fall through to a phrase result.
-      if (tokens.length === 1) throw missingOfflineError(text, 'en');
+      // Mixed-script fragments are never English phrases either.
+      const mixedScript = /[\u3400-\u9FFF]/.test(text) && /[A-Za-z]/.test(text);
+      if (tokens.length === 1 || mixedScript) throw missingOfflineError(text, 'en');
     }
 
     return extractEnglishSentence(text, null);
@@ -866,13 +963,19 @@
   // Offline first: Chinese words come from CC-CEDICT (simplified keys).
   async function buildChinese(text) {
     const compact = text.replace(/\s+/g, '');
+    const cjkCount = [...compact].filter((c) => /[\u3400-\u9FFF]/.test(c)).length;
     const sentenceLike = /[。！？；，,.!?;]/.test(text) || compact.length > 8;
 
     if (!sentenceLike) {
       const readings = await lookupChineseOffline(text);
       if (readings) return extractChineseWordOffline(text, readings);
-      // Short misses are "not found" (offline only); longer compounds show word chips.
-      if (compact.length <= 2) throw missingOfflineError(text, 'zh');
+      // Short misses are "not found" (offline only); longer pure-Chinese
+      // compounds still show word chips. Mixed-script or pure-Latin input
+      // (for example typing English in 中文 mode, giving "若gret") and
+      // unconverted pinyin are never Chinese compounds: they must go to
+      // the not-found prompt with suggestions, not render as a sentence.
+      const latin = /[A-Za-z]/.test(compact);
+      if (cjkCount <= 2 || latin) throw missingOfflineError(text, 'zh');
     }
 
     return extractChineseSentence(text, null);
@@ -942,331 +1045,6 @@
         ${listenPanel}
       </div>
     </article>`;
-  }
-
-  function renderPictureShell() {
-    return `<article class="card picture-card" id="pictureCard">
-      <header class="card-head">
-        <h3 class="card-kicker">${PICTURE_SVG} Picture</h3>
-        <span class="source-pill">Visual meaning</span>
-      </header>
-      <div class="picture-body"><p class="samples-loading">Making your animated visual…</p></div>
-    </article>`;
-  }
-
-  // Built-in animated visuals — no stock photos. A friendly gradient-orb
-  // mascot whose face and props match the word's category, drawn as
-  // inline SVG and animated with CSS (reduced-motion still applies).
-  // Suitable for younger teens (13-16): soft expressions, no
-  // distressing imagery, and it works fully offline.
-  const SCENE_LABELS = {
-    happy: 'Animated smiling mascot showing happiness',
-    excited: 'Animated excited mascot with sparkles',
-    laugh: 'Animated laughing mascot',
-    love: 'Animated mascot with floating hearts',
-    proud: 'Animated proud mascot with a star',
-    calm: 'Animated calm mascot with closed, peaceful eyes',
-    sad: 'Animated gentle mascot with a tear, showing sadness or regret',
-    worried: 'Animated worried mascot with a sweat drop',
-    angry: 'Animated mildly annoyed mascot',
-    surprised: 'Animated surprised mascot',
-    thank: 'Animated mascot bowing in thanks',
-    greeting: 'Animated mascot waving hello',
-    think: 'Animated mascot thinking, with a question mark',
-    idea: 'Animated mascot with a lightbulb idea',
-    curious: 'Animated curious mascot',
-    sleepy: 'Animated sleepy mascot with floating Zs',
-    study: 'Animated mascot reading a book',
-    write: 'Animated mascot with a pencil, ready to write',
-    music: 'Animated mascot enjoying music',
-    sport: 'Animated sporty mascot with a headband',
-    eat: 'Animated mascot with a steaming bowl of food',
-    friends: 'Animated mascot with two friends',
-    rain: 'Animated mascot under a rain cloud',
-    sun: 'Animated mascot surrounded by sunshine',
-    snow: 'Animated mascot wearing a winter scarf',
-    plant: 'Animated mascot with a sprouting plant',
-    flower: 'Animated mascot with a flower',
-    sea: 'Animated mascot by the sea waves',
-    time: 'Animated mascot with a clock',
-    money: 'Animated mascot with a gold coin',
-    tech: 'Animated mascot holding a phone',
-    home: 'Animated mascot in front of a home',
-    travel: 'Animated mascot ready to travel',
-    cat: 'Animated cat mascot with whiskers',
-    dog: 'Animated dog mascot with floppy ears',
-    bird: 'Animated bird mascot',
-    word: 'Animated WordLens mascot card for this word',
-  };
-
-  function heartProp(x, y, s, color, cls) {
-    return `<g transform="translate(${x} ${y}) scale(${s}) translate(-100 -33)"><path class="${cls || ''}" d="M96 22c2 4 7 4 7 9 0 4-4 6-7 9-3-3-7-5-7-9 0-5 5-5 7-9Z" fill="${color}"/></g>`;
-  }
-  function sparkleProp(x, y, s, color) {
-    return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-7L1.8-1.8L7 0L1.8 1.8L0 7L-1.8 1.8L-7 0L-1.8-1.8Z" fill="${color}"/></g>`;
-  }
-
-  // Pick the scene from the word, its English gloss and its main
-  // definition, so Chinese words (via their CC-CEDICT gloss) and
-  // English words land in the same friendly categories.
-  function animatedSceneKind(model, core) {
-    const hay = [model && model.text || '', core || '', model && model.englishHint || '', model && model.primaryDef || ''].join(' ').toLowerCase();
-    const has = (re) => re.test(hay);
-    if (has(/\b(thank|thanks|gratitude|grateful|appreciate|gratefulness)\b|谢谢|感谢/) ) return 'thank';
-    if (has(/\b(hello|greet\w*|welcome|goodbye|good-bye|wave|waving)\b|打招呼|欢迎|再见/)) return 'greeting';
-    if (has(/\b(sad|sorrow|regret\w*|grief|unhappy|disappointed|sorry|melancholy|mourn\w*|sigh\w*)\b|难过|伤心|后悔|遗憾|抱歉|对不起/)) return 'sad';
-    if (has(/\b(angry|anger|mad|furious|annoyed|irritated|frustrated|frustration)\b|生气|愤怒/)) return 'angry';
-    if (has(/\b(afraid|scared|fear\w*|anxious\w*|worried|worry|nervous|panic\w*|terrified|frightened)\b|害怕|担心|紧张|焦虑|恐惧/)) return 'worried';
-    if (has(/\b(surpris\w*|amazed|astonish\w*|shocked|stunned)\b|惊讶|吃惊/)) return 'surprised';
-    if (has(/\b(love|adore\w*|affection\w*|romantic\w*|crush|beloved)\b|爱|喜欢|热爱/)) return 'love';
-    if (has(/\b(laugh\w*|laughter|funny|humou?r|giggle\w*|chuckle\w*|hilarious|joke)\b|笑|幽默|好笑|笑话/)) return 'laugh';
-    if (has(/\b(cat|kitten)\b|猫/)) return 'cat';
-    if (has(/\b(dog|puppy)\b|狗/)) return 'dog';
-    if (has(/\b(bird|duck|owl|eagle|pigeon|sparrow)\b|鸟|鸭子|猫头鹰/)) return 'bird';
-    if (has(/\b(excit\w*|thrilled|enthusiast\w*|eager\w*)\b|兴奋|期待/)) return 'excited';
-    if (has(/\b(proud|pride|trophy|winner|champion\w*|achievement)\b|自豪|骄傲|成就/)) return 'proud';
-    if (has(/\b(calm\w*|peace\w*|relax\w*|serene|tranquil\w*|gentle|soothe\w*)\b|平静|放松|安宁|温柔/)) return 'calm';
-    if (has(/\b(happy|happiness|joy|joyful|glad|cheerful\w*|delighted|pleased|content\w*|merry)\b|开心|快乐|高兴|幸福|愉快/)) return 'happy';
-    if (has(/\b(sleep\w*|sleepy|tired|yawn\w*|drowsy|nap\w*)\b|睡觉|困|累|打哈欠/)) return 'sleepy';
-    if (has(/\b(dream\w*)\b|梦/)) return 'sleepy';
-    if (has(/\b(thinking|thought|consider\w*|curious\w*|curiosity|confus\w*|mystery|puzzle|ponder\w*)\b|思考|好奇|疑惑|问题/)) return 'think';
-    if (has(/\b(idea|invent\w*|creative\w*|imagin\w*|brainstorm\w*)\b|主意|创意|想象|发明/)) return 'idea';
-    if (has(/\b(question\w*)\b|问题|提问/)) return 'think';
-    if (has(/\b(study\w*|learn\w*|read\w*|book|school|student|homework|exam\w*|education|lesson|knowledge|quiz)\b|学习|读书|书本|学校|学生|考试|作业/)) return 'study';
-    if (has(/\b(writ\w*|essay|composition|draw\w*|sketch\w*|poem\w*|diary|journal|story|stories)\b|写|作文|画画|故事|日记|诗歌/)) return 'write';
-    if (has(/\b(music\w*|sing\w*|song|dance|concert|guitar|piano|melody|rhythm|band)\b|音乐|唱歌|跳舞|歌曲|钢琴|吉他/)) return 'music';
-    if (has(/\b(run\w*|sport\w*|exercise\w*|race|swim\w*|football|soccer|basketball|athlet\w*|jog\w*|gym)\b|跑步|运动|游泳|足球|比赛|锻炼/)) return 'sport';
-    if (has(/\b(eat\w*|food|hungry|dinner|breakfast|lunch|tasty|delicious|cook\w*|meal)\b|吃|食物|饿|饭|好吃|做饭/)) return 'eat';
-    if (has(/\b(friend\w*|family|team|together|shar\w+|help\w*|group|partner\w*|classmate)\b|朋友|家人|团队|一起|帮助|分享|同学/)) return 'friends';
-    if (has(/\b(flower\w*|bloom\w*|rose|tulip|petal)\b|花朵|开花|玫瑰/)) return 'flower';
-    if (has(/\b(rain\w*|storm|umbrella|shower)\b|下雨|雨|雨伞|暴风雨/)) return 'rain';
-    if (has(/\b(sun\w*|sunny|summer|sunshine)\b|太阳|晴天|夏天|阳光/)) return 'sun';
-    if (has(/\b(snow\w*|winter|cold|freez\w*|frozen|ice|icy)\b|雪|冬天|寒冷|冰/)) return 'snow';
-    if (has(/\b(sea|ocean|wave|beach|river|lake)\b|大海|海浪|沙滩|河流|湖/)) return 'sea';
-    if (has(/\b(tree|plant\w*|garden\w*|grow\w*|leaf|leaves|nature|forest|seed|sprout)\b|树|植物|花园|生长|大自然|森林|叶子|种子/)) return 'plant';
-    if (has(/\b(clock|time|hour|minute\w*)\b|时钟|时间|小时|分钟/)) return 'time';
-    if (has(/\b(money|coin\w*|dollar\w*|price|cost|expensive|cheap)\b|钱|硬币|价格|贵/)) return 'money';
-    if (has(/\b(buy\w*|shop\w*|pay\w*|purchase\w*)\b|买|购物|付款/)) return 'money';
-    if (has(/\b(phone|computer|internet|online|digital|screen|video|website)\b|手机|电脑|网络|视频|屏幕/)) return 'tech';
-    if (has(/\b(game\w*|gaming|play\w*)\b|玩游戏|游戏/)) return 'tech';
-    if (has(/\b(house|home|room|building|door|window|kitchen|bedroom)\b|房子|家|房间|门|窗户/)) return 'home';
-    if (has(/\b(travel\w*|journey|trip|tour\w*|flight|plane|train|bus|car|boat)\b|旅行|旅程|飞机|火车|巴士|汽车|船/)) return 'travel';
-    if (has(/\b(hot|warmth|heat\w*)\b|炎热|温暖/)) return 'sun';
-    return 'word';
-  }
-
-  function animatedSceneHtml(kind, word) {
-    const label = SCENE_LABELS[kind] || SCENE_LABELS.word;
-    const dark = '#1B1233';
-    // Default word card: the word's first letter/character on the orb,
-    // so an uncategorised word never gets a misleading picture.
-    if (kind === 'word') {
-      const chars = [...cleanText(word || '?')];
-      const letter = (chars.find((c) => /[A-Za-z0-9]/.test(c)) || chars[0] || '?').toUpperCase();
-      return `<div class="anim-scene" role="img" aria-label="${esc(label)}">
-        <svg viewBox="0 0 120 120" class="anim-bob" aria-hidden="true">
-          <defs><linearGradient id="sceneGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7CFF"/><stop offset=".55" stop-color="#FF7A59"/><stop offset="1" stop-color="#F5C451"/></linearGradient></defs>
-          ${sparkleProp(24, 30, 1, '#F5C451')}
-          ${heartProp(98, 28, 0.9, '#FF7A59', 'anim-heart')}
-          <circle cx="60" cy="62" r="42" fill="url(#sceneGrad)"/><circle cx="60" cy="62" r="42" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
-          <text x="60" y="72" text-anchor="middle" font-size="42" font-weight="600" fill="${dark}" style="font-family:var(--font-display)">${esc(letter)}</text>
-          <path d="M50 88q10 8 20 0" stroke="${dark}" stroke-width="4" fill="none" stroke-linecap="round"/>
-        </svg>
-      </div>`;
-    }
-
-    const closed = kind === 'calm' || kind === 'sleepy';
-    const happyArcs = kind === 'laugh' || kind === 'excited';
-    const lookSide = kind === 'think';
-    const eyes = closed
-      ? `<path d="M40 58q6 5 12 0M68 58q6 5 12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
-      : happyArcs
-        ? `<path d="M40 60q6-7 12 0M68 60q6-7 12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
-        : `<g class="anim-eyes"><circle cx="${lookSide ? 49 : 46}" cy="58" r="4.5" fill="${dark}"/><circle cx="${lookSide ? 77 : 74}" cy="58" r="4.5" fill="${dark}"/></g>`;
-    const brows = kind === 'angry'
-      ? `<path d="M36 46l14 6M84 46l-14 6" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>`
-      : (kind === 'worried' || kind === 'sad')
-        ? `<path d="M38 47q8-6 14-2M82 47q-8-6-14-2" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
-        : kind === 'surprised'
-          ? `<path d="M40 46q6-4 12 0M68 46q6-4 12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
-          : '';
-    const mouths = {
-      sad: `<path d="M48 82q12-9 24 0" stroke="${dark}" stroke-width="5" fill="none" stroke-linecap="round"/>`,
-      worried: `<path d="M48 80q6-5 12 0t12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`,
-      angry: `<path d="M50 80h20" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>`,
-      surprised: `<circle cx="60" cy="81" r="5.5" fill="${dark}"/>`,
-      laugh: `<path d="M44 72h32q-3 15-16 15t-16-15Z" fill="${dark}"/><ellipse cx="60" cy="82" rx="7" ry="3.5" fill="#FF8FA3"/>`,
-      excited: `<path d="M46 74q14 13 28 0q-3 12-14 12t-14-12Z" fill="${dark}"/><ellipse cx="60" cy="82" rx="6" ry="3" fill="#FF8FA3"/>`,
-      calm: `<path d="M52 78q8 6 16 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`,
-      sleepy: `<circle cx="60" cy="80" r="4" fill="none" stroke="${dark}" stroke-width="4"/>`,
-      think: `<path d="M52 81h16" stroke="${dark}" stroke-width="4.5" stroke-linecap="round"/>`,
-      cat: `<path d="M60 75v4M48 75q6 6 12 2M72 75q-6 6-12 2" stroke="${dark}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
-      dog: `<path d="M46 74q14 12 28 0" stroke="${dark}" stroke-width="5" fill="none" stroke-linecap="round"/><ellipse cx="60" cy="83" rx="6" ry="4.5" fill="#FF8FA3"/>`,
-      bird: `<path d="M54 76h12l-6 8Z" fill="#F5C451" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/>`,
-    };
-    const mouth = mouths[kind] || `<path d="M46 75q14 12 28 0" stroke="${dark}" stroke-width="5" fill="none" stroke-linecap="round"/>`;
-    const blush = ['happy', 'excited', 'laugh', 'love', 'thank', 'proud'].includes(kind)
-      ? `<ellipse cx="34" cy="70" rx="7" ry="4.5" fill="#FF8FA3" opacity=".65"/><ellipse cx="86" cy="70" rx="7" ry="4.5" fill="#FF8FA3" opacity=".65"/>`
-      : '';
-    const tear = (kind === 'sad' || kind === 'worried')
-      ? `<path class="anim-tear" d="M38 62c3 5 5 8 5 11a5 5 0 1 1-10 0c0-3 2-6 5-11Z" fill="#7DD3FC"/>`
-      : '';
-    const sweat = (kind === 'sport')
-      ? `<path class="anim-tear" d="M96 34c3 5 5 8 5 11a5 5 0 1 1-10 0c0-3 2-6 5-11Z" fill="#7DD3FC"/>`
-      : '';
-
-    let before = '';
-    let after = '';
-    const heart1 = heartProp(99, 26, 1, '#FF7A59', 'anim-heart');
-    switch (kind) {
-      case 'happy': case 'proud':
-        after += kind === 'proud'
-          ? `${sparkleProp(24, 26, 1.1, '#F5C451')}${sparkleProp(100, 44, 0.8, '#FF7A59')}<path d="M60 94l4 8 9 1-6.5 6 1.5 9-8-4.5L52 118l1.5-9L47 103l9-1Z" fill="#F5C451" stroke="${dark}" stroke-width="2" stroke-linejoin="round" transform="translate(0 -8)"/>`
-          : heart1;
-        break;
-      case 'excited':
-        after += `${sparkleProp(22, 28, 1.2, '#F5C451')}${sparkleProp(101, 38, 0.9, '#8B7CFF')}${heartProp(20, 52, 0.7, '#FF7A59', 'anim-heart')}`;
-        break;
-      case 'love':
-        after += `${heartProp(26, 28, 1.15, '#FF6B81', 'anim-heart')}${heartProp(98, 24, 0.95, '#FF7A59', 'anim-heart')}${heartProp(104, 54, 0.65, '#FF8FA3', 'anim-heart')}`;
-        break;
-      case 'laugh':
-        after += `${sparkleProp(22, 30, 0.9, '#F5C451')}${sparkleProp(101, 30, 0.9, '#8B7CFF')}`;
-        break;
-      case 'thank':
-        after += `<g class="anim-nod"><ellipse cx="52" cy="101" rx="7" ry="12" fill="#FFD9A8" transform="rotate(18 52 101)"/><ellipse cx="68" cy="101" rx="7" ry="12" fill="#FFD9A8" transform="rotate(-18 68 101)"/></g>${heartProp(100, 26, 0.9, '#FF7A59', 'anim-heart')}`;
-        break;
-      case 'greeting':
-        after += `<g class="anim-wave"><ellipse cx="103" cy="56" rx="7" ry="12" fill="#FFD9A8" transform="rotate(24 103 56)"/></g>${sparkleProp(20, 30, 0.9, '#F5C451')}`;
-        break;
-      case 'think':
-        after += `<text x="97" y="36" font-size="26" font-weight="700" fill="#F5C451" stroke="${dark}" stroke-width="1" class="anim-floaty" style="font-family:var(--font-display)">?</text><circle cx="88" cy="46" r="2.4" fill="${dark}"/><circle cx="82" cy="53" r="1.8" fill="${dark}"/>`;
-        break;
-      case 'idea':
-        after += `<g class="anim-floaty"><circle cx="99" cy="25" r="9" fill="#FFE29A" stroke="${dark}" stroke-width="2.5"/><path d="M95 33h8l-1.2 5h-5.6Z" fill="${dark}"/>${sparkleProp(84, 14, 0.8, '#F5C451')}${sparkleProp(112, 38, 0.7, '#FF7A59')}</g>`;
-        break;
-      case 'sleepy':
-        after += `<g class="anim-floaty" style="font-family:var(--font-display)" font-weight="700" fill="#8B7CFF"><text x="90" y="34" font-size="13">Z</text><text x="99" y="23" font-size="17">Z</text><text x="109" y="9" font-size="21">Z</text></g>`;
-        break;
-      case 'study':
-        after += `<path d="M34 104q13-7 26-2v13q-13-5-26 2Z" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M86 104q-13-7-26-2v13q13-5 26 2Z" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M60 102v13" stroke="${dark}" stroke-width="2.5"/><path d="M40 107h14M40 112h14M66 107h14M66 112h14" stroke="#B3A6D4" stroke-width="2.4" stroke-linecap="round"/>`;
-        break;
-      case 'write':
-        after += `<g transform="rotate(38 100 84)"><rect x="95" y="66" width="10" height="30" rx="3" fill="#F5C451" stroke="${dark}" stroke-width="2.5"/><path d="M95 96h10l-5 9Z" fill="#FFD9A8" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M98.6 101.5h2.8" stroke="${dark}" stroke-width="2.4" stroke-linecap="round"/></g><path d="M18 108h30M24 116h22" stroke="#B3A6D4" stroke-width="3" stroke-linecap="round"/>`;
-        break;
-      case 'music':
-        after += `<g class="anim-floaty"><path d="M22 40v14" stroke="${dark}" stroke-width="3"/><ellipse cx="18" cy="56" rx="6" ry="4.5" fill="#FF7A59" transform="rotate(-20 18 56)"/><path d="M22 40l13-4v13" stroke="${dark}" stroke-width="3" fill="none"/><ellipse cx="31" cy="51" rx="6" ry="4.5" fill="#8B7CFF" transform="rotate(-20 31 51)"/></g>${sparkleProp(102, 30, 0.9, '#F5C451')}`;
-        break;
-      case 'sport':
-        after += `<path d="M24 62h-8M28 74H16M24 86h-8" stroke="#8B7CFF" stroke-width="4" stroke-linecap="round"/>`;
-        break;
-      case 'eat':
-        after += `<g class="anim-floaty"><path d="M30 104h60q-4 13-30 13t-30-13Z" fill="#7DD3FC" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M30 104h60" stroke="${dark}" stroke-width="3" stroke-linecap="round"/><path d="M48 96q4-6 0-11M60 96q4-6 0-11M72 96q4-6 0-11" stroke="#B3A6D4" stroke-width="3" fill="none" stroke-linecap="round"/></g>`;
-        break;
-      case 'friends':
-        before += `<circle cx="16" cy="76" r="13" fill="#8B7CFF"/><circle cx="12.5" cy="74" r="1.8" fill="${dark}"/><circle cx="19.5" cy="74" r="1.8" fill="${dark}"/><path d="M12 81q4 3.5 8 0" stroke="${dark}" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="104" cy="76" r="13" fill="#F5C451"/><circle cx="100.5" cy="74" r="1.8" fill="${dark}"/><circle cx="107.5" cy="74" r="1.8" fill="${dark}"/><path d="M100 81q4 3.5 8 0" stroke="${dark}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
-        break;
-      case 'rain':
-        before += `<g transform="translate(60 18)"><ellipse cx="-18" cy="4" rx="17" ry="10" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/><ellipse cx="2" cy="-3" rx="19" ry="12" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/><ellipse cx="20" cy="4" rx="15" ry="9" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/></g>`;
-        after += `<g stroke="#7DD3FC" stroke-width="3.5" stroke-linecap="round"><path class="anim-drip" d="M38 34v7"/><path class="anim-drip" style="animation-delay:.45s" d="M60 36v7"/><path class="anim-drip" style="animation-delay:.9s" d="M82 34v7"/></g>`;
-        break;
-      case 'sun':
-        before += `<g class="anim-spin-slow" stroke="#F5C451" stroke-width="4.5" stroke-linecap="round"><path d="M60 6v9M60 105v9M6 60h9M105 60h9M22 22l6 6M92 92l6 6M98 22l-6 6M28 92l6-6"/></g>${sparkleProp(104, 20, 1, '#FF7A59')}`;
-        break;
-      case 'snow':
-        before += `<g stroke="#BFE3FF" stroke-width="2.4" stroke-linecap="round"><path d="M16 22v12M10 28h12M12 24l8 8M20 24l-8 8"/><path d="M104 16v12M98 22h12M100 18l8 8M108 18l-8 8"/></g>`;
-        after += `<rect x="36" y="96" width="48" height="11" rx="5.5" fill="#FF6B81" stroke="${dark}" stroke-width="2.5"/><path d="M44 96v11M76 96v11" stroke="#FFF" stroke-width="3"/>`;
-        break;
-      case 'plant':
-        before += `<g class="anim-sway"><path d="M60 4v16" stroke="#2FA36B" stroke-width="4" stroke-linecap="round"/><path d="M60 12q-13-2-17-11 12-1 17 11Z" fill="#7ED491" stroke="#2FA36B" stroke-width="2"/><path d="M60 8q13-2 17-11-12-1-17 11Z" fill="#7ED491" stroke="#2FA36B" stroke-width="2"/></g>`;
-        break;
-      case 'flower':
-        after += `<g transform="translate(100 26)"><circle cx="0" cy="-8" r="6" fill="#FF8FA3"/><circle cx="8" cy="-3" r="6" fill="#FF8FA3"/><circle cx="5" cy="6" r="6" fill="#FF8FA3"/><circle cx="-5" cy="6" r="6" fill="#FF8FA3"/><circle cx="-8" cy="-3" r="6" fill="#FF8FA3"/><circle r="5" fill="#F5C451" stroke="${dark}" stroke-width="2"/></g>`;
-        break;
-      case 'sea':
-        after += `<path d="M8 108q13-12 26 0t26 0 26 0 26 0" stroke="#38BDF8" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M22 118q11-9 22 0t22 0 22 0 22 0" stroke="#8B7CFF" stroke-width="5" fill="none" stroke-linecap="round"/>`;
-        break;
-      case 'time':
-        after += `<g transform="translate(100 26)"><circle r="12" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5"/><path d="M0 0V-8M0 0l6 3" stroke="${dark}" stroke-width="2.6" stroke-linecap="round"/></g>`;
-        break;
-      case 'money':
-        after += `<g class="anim-floaty"><circle cx="100" cy="26" r="12" fill="#F5C451" stroke="${dark}" stroke-width="2.5"/><path d="M100 19l2.2 4.6 5 .7-3.6 3.5.8 5-4.4-2.4-4.4 2.4.8-5-3.6-3.5 5-.7Z" fill="#FFF6E9"/></g>`;
-        break;
-      case 'tech':
-        after += `<g transform="rotate(10 102 66)"><rect x="94" y="48" width="17" height="32" rx="4" fill="#1B1233"/><rect x="97" y="52" width="11" height="22" rx="2" fill="#BFE3FF"/><circle cx="102.5" cy="77" r="1.8" fill="#BFE3FF"/></g>${sparkleProp(88, 34, 0.9, '#F5C451')}`;
-        break;
-      case 'home':
-        before += `<g transform="translate(14 16)"><path d="M0 14L14 2l14 12" fill="none" stroke="#FF7A59" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="5" y="13" width="18" height="13" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5"/><rect x="11" y="19" width="6" height="7" fill="#FF7A59"/></g>`;
-        break;
-      case 'travel':
-        after += `<g transform="translate(60 108)"><rect x="-26" y="-11" width="52" height="15" rx="6" fill="#FF7A59" stroke="${dark}" stroke-width="2.5"/><rect x="-17" y="-19" width="26" height="11" rx="5" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/><circle cx="-15" cy="6" r="6" fill="${dark}"/><circle cx="15" cy="6" r="6" fill="${dark}"/></g>`;
-        break;
-      case 'cat':
-        before += `<path d="M28 34L24 14l18 9Z" fill="#FF7A59" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M92 34l4-20-18 9Z" fill="#FF7A59" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M14 66H2M16 74H5M106 66h12M104 74h11" stroke="${dark}" stroke-width="2.4" stroke-linecap="round"/>`;
-        break;
-      case 'dog':
-        before += `<ellipse cx="20" cy="52" rx="8" ry="17" fill="#B07D4F" stroke="${dark}" stroke-width="2.5" transform="rotate(14 20 52)"/><ellipse cx="100" cy="52" rx="8" ry="17" fill="#B07D4F" stroke="${dark}" stroke-width="2.5" transform="rotate(-14 100 52)"/>`;
-        break;
-      case 'bird':
-        before += `<path d="M54 20q3-8 9-8M63 12q6 0 8 7" stroke="#38BDF8" stroke-width="3.5" fill="none" stroke-linecap="round"/>`;
-        break;
-      default:
-        break;
-    }
-    if (kind === 'sport') {
-      after += `<path d="M25 48q35-14 70 0l-3 9q-32-12-64 0Z" fill="#FF6B81" stroke="${dark}" stroke-width="2"/>`;
-    }
-    const wrapOpen = kind === 'thank' ? '<g class="anim-nod">' : '';
-    const wrapClose = kind === 'thank' ? '</g>' : '';
-    return `<div class="anim-scene" role="img" aria-label="${esc(label)}">
-      <svg viewBox="0 0 120 120" class="anim-bob" aria-hidden="true">
-        <defs><linearGradient id="sceneGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7CFF"/><stop offset=".55" stop-color="#FF7A59"/><stop offset="1" stop-color="#F5C451"/></linearGradient></defs>
-        ${before}
-        ${wrapOpen}<circle cx="60" cy="62" r="42" fill="url(#sceneGrad)"/><circle cx="60" cy="62" r="42" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>${brows}${eyes}${blush}${tear}${mouth}${wrapClose}
-        ${sweat}
-        ${after}
-      </svg>
-    </div>`;
-  }
-
-  function renderPictureCard(pic, word) {
-    const card = $('#pictureCard');
-    if (!card) return;
-    if (!pic || !pic.sceneKind) {
-      const grid = card.parentElement;
-      card.remove();
-      if (grid && grid.classList.contains('result-grid')) grid.classList.remove('has-picture');
-      return;
-    }
-    const body = card.querySelector('.picture-body');
-    if (!body) return;
-    body.innerHTML = `<figure class="picture-figure">
-        ${animatedSceneHtml(pic.sceneKind, word)}
-        <figcaption class="picture-cap">
-          ${pic.title ? `<span class="picture-title">${esc(pic.title)}</span>` : ''}
-          <span class="picture-credit">${pic.creditHtml}</span>
-        </figcaption>
-      </figure>`;
-  }
-
-  // The visual is built into the app (animated SVG), so it renders
-  // instantly with the result — no photo search, no external images.
-  function loadPicture(model, req) {
-    if (!model || model.kind !== 'word') return;
-    if (req !== state.requestId) return;
-    const word = model.text;
-    const zh = model.lang === 'zh';
-    let core = cleanText(zh ? (model.englishHint || '') : (model.englishHint || word));
-    core = core
-      .replace(/^to feel\s+/i, '')
-      .replace(/^to be\s+/i, '')
-      .replace(/^to\s+/i, '')
-      .replace(/^(a|an|the)\s+/i, '')
-      .split(/[;,(。！？]/)[0].trim() || word;
-    renderPictureCard(
-      { sceneKind: animatedSceneKind(model, core), title: word, creditHtml: 'Animated visual · WordLens' },
-      word,
-    );
   }
 
   function renderSamplesBody(samples, lang, word) {
@@ -1421,23 +1199,54 @@
       };
       for (const ex of (model.sampleExamples || [])) pushPool(ex);
       const dictExampleCount = pool.length;
+      // English inflected lookups ("ran") search/score with the base
+      // word ("run") so phrase queries and scoring match real sentences.
+      const scoringWord = zh ? word : (cleanText(model.englishHint || '') || word);
       try {
-        const url = 'https://api.tatoeba.org/unstable/sentences?lang=' + (zh ? 'cmn' : 'eng') +
-          '&q=' + encodeURIComponent(word) + '&sort=relevance&limit=200';
-        const res = await fetchJSON(url, 8000);
-        const list = res && res.data && Array.isArray(res.data.data) ? res.data.data : [];
-        for (const row of list) {
-          const raw = cleanText(row && row.text);
-          if (!raw) continue;
-          const text = zh ? toSimplified(raw) : raw;
-          if (zh) {
-            if (!text.includes(word) || text.length < 3 || text.length > 90) continue;
+        // Single-word Tatoeba search is flooded by stem variants (for
+        // "importance" almost every hit is "important"), leaving only
+        // short fragments with the exact word. Phrase queries matched
+        // to the word's part of speech ("the importance", "importance
+        // of", "to regret") surface the fuller, composition-ready
+        // sentences that actually contain the word. All queries run in
+        // parallel; the pool filter below still requires the exact word.
+        const baseWord = scoringWord;
+        const queries = [{ q: word, limit: 200 }];
+        if (!zh && /^[A-Za-z][A-Za-z'\-]*$/.test(baseWord)) {
+          const posText = String(model.pos || '').toLowerCase();
+          if (/verb|^v\b|动/.test(posText)) {
+            queries.push({ q: 'to ' + baseWord, limit: 120 });
+            queries.push({ q: baseWord + ' that', limit: 120 });
+          } else if (/adj|形/.test(posText)) {
+            queries.push({ q: 'very ' + baseWord, limit: 120 });
+            queries.push({ q: 'the ' + baseWord, limit: 120 });
           } else {
-            if (text.length < 6 || text.length > 240) continue;
-            const reWord = new RegExp('(^|[^A-Za-z])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:s|es|d|ed|ing|ful)?([^A-Za-z]|$)', 'i');
-            if (!reWord.test(text)) continue;
+            queries.push({ q: 'the ' + baseWord, limit: 120 });
+            queries.push({ q: baseWord + ' of', limit: 120 });
           }
-          pushPool(text);
+        }
+        const lists = await Promise.all(queries.map(async ({ q, limit }) => {
+          try {
+            const url = 'https://api.tatoeba.org/unstable/sentences?lang=' + (zh ? 'cmn' : 'eng') +
+              '&q=' + encodeURIComponent(q) + '&sort=relevance&limit=' + limit;
+            const res = await fetchJSON(url, 8000);
+            return res && res.data && Array.isArray(res.data.data) ? res.data.data : [];
+          } catch (_) { return []; }
+        }));
+        for (const list of lists) {
+          for (const row of list) {
+            const raw = cleanText(row && row.text);
+            if (!raw) continue;
+            const text = zh ? toSimplified(raw) : raw;
+            if (zh) {
+              if (!text.includes(word) || text.length < 3 || text.length > 90) continue;
+            } else {
+              if (text.length < 6 || text.length > 240) continue;
+            const wordRe = (w) => new RegExp('(^|[^A-Za-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:s|es|d|ed|ing|ful)?([^A-Za-z]|$)', 'i');
+            if (!wordRe(word).test(text) && !(baseWord !== word && wordRe(baseWord).test(text))) continue;
+            }
+            pushPool(text);
+          }
         }
       } catch (_) { /* Tatoeba is optional: keep dictionary examples. */ }
       if (req !== state.requestId) return;
@@ -1445,7 +1254,7 @@
       try { dict = zh ? await loadZhDict() : await loadEnDict(); } catch (_) { dict = null; }
       if (req !== state.requestId) return;
       const entries = pool.map((text, idx) => {
-        const base = scoreSampleSentence(text, lang, word, dict);
+        const base = scoreSampleSentence(text, lang, scoringWord, dict);
         return {
           text, idx,
           score: base === null ? null : base + (idx < dictExampleCount ? 6 : 0),
@@ -1511,7 +1320,7 @@
         nodes.push({
           tone: 'gold',
           label: 'Look up a word from this sentence',
-          html: `<p class="chips-hint">Tap a word to see its definition, picture, voice, and usage map.</p>
+          html: `<p class="chips-hint">Tap a word to see its definition, voice, and usage map.</p>
             <div class="word-chips">${m.chips.map((c) => `<button type="button" class="word-chip" data-lookup="${esc(c.text)}" lang="${c.lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(c.text)}</button>`).join('')}</div>`,
         });
       }
@@ -1585,8 +1394,6 @@
 
     if (howStepsEl) howStepsEl.hidden = true;
     const hero = renderHero(m);
-    const isWord = m.kind === 'word';
-    const picture = isWord ? renderPictureShell() : '';
     const map = renderMapCard(m);
 
     const foot = `<div class="result-foot">
@@ -1595,7 +1402,7 @@
     const pinyinBanner = (m.pinyinCandidates && m.pinyinCandidates.length)
       ? `<div class="pinyin-banner" role="status"><span class="pinyin-label">Pinyin “${esc(m.pinyinFor || '')}” →</span>${m.pinyinCandidates.map((w) => `<button type="button" class="pinyin-chip" data-pinyin="${esc(w)}" lang="zh-Hans">${esc(w)}</button>`).join('')}</div>`
       : '';
-    resultEl.innerHTML = `${pinyinBanner}<div class="result-grid${isWord ? ' has-picture' : ''}">${hero}${picture}${map}</div>${foot}`;
+    resultEl.innerHTML = `${pinyinBanner}<div class="result-grid">${hero}${map}</div>${foot}`;
     resultEl.removeAttribute('aria-busy');
     resultEl.hidden = false;
     if (moveFocus) {
@@ -1647,11 +1454,19 @@
       ? `<button type="button" class="ghost-btn online-check-btn" data-online-dict="missing">${SEARCH_SVG} Check the online community dictionary</button>
          <p class="fine">Tap to fetch Wiktionary data (community-edited) via freedictionaryapi.com, with British/Singapore senses first. Or <a href="${esc(oxfordLearnerUrl(ctx.text))}" target="_blank" rel="noopener">read the British entry at Oxford Learner's</a>.</p>`
       : '';
+    const sugg = (ctx && ctx.suggestions) || [];
+    const suggHtml = missing && sugg.length
+      ? `<p class="status-text">Did you mean:</p><div class="word-chips notfound-chips">${sugg.map((s) => `<button type="button" class="word-chip" data-lookup="${esc(s.text)}" data-lookup-lang="${esc(s.lang)}" lang="${s.lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(s.text)}</button>`).join('')}</div>`
+      : '';
+    const shownText = missing && ctx && ctx.text
+      ? `We could not find “${esc(ctx.text)}” in the offline dictionaries (ECDICT / CC-CEDICT). Check the spelling, or try the base form of the word.`
+      : text;
     statusEl.innerHTML = `<div class="status-card error" role="alert">
       <span class="status-icon" aria-hidden="true">${missing ? '?' : '!'}</span>
       <div>
         <p class="status-title">${title}</p>
-        <p class="status-text">${text}</p>
+        <p class="status-text">${shownText}</p>
+        ${suggHtml}
         ${onlineHtml}
       </div>
     </div>`;
@@ -1802,7 +1617,6 @@
     syncUrl(word);
     saveToSaved(model);
     loadSamples(model, req);
-    loadPicture(model, req);
   }
 
   /* ============================================================
@@ -1821,6 +1635,7 @@
      ============================================================ */
   const SAVED_KEY = 'wordlens.saved.v1';
   const SAVED_MAX = 500;
+  let savedQuery = '';
   let clearArmedTimer = null;
 
   function firstGlossSegment(text) {
@@ -2023,12 +1838,38 @@
     if (savedJump) savedJump.hidden = false;
     if (savedClear) savedClear.hidden = !has;
     if (savedCount) savedCount.textContent = String(list.length);
+    if (savedSearchRow) savedSearchRow.hidden = !has;
     if (!savedList) return;
     if (!has) {
+      if (savedCountNote) savedCountNote.hidden = true;
       savedList.innerHTML = '<li class="saved-item saved-empty">No saved words yet. Look up a word and it will be saved here for later — then tap Play to quiz yourself.</li>';
       return;
     }
-    savedList.innerHTML = list.map((x) => {
+    // The Eng/中文 toggle filters this list to that language only;
+    // the search box then narrows it by word or meaning.
+    const langName = state.langPref === 'zh' ? '中文' : 'English';
+    const q = savedQuery.trim().toLowerCase();
+    let visible = list.filter((x) => x.lang === state.langPref);
+    if (q) {
+      visible = visible.filter((x) => [x.term, x.meaning, x.answer, x.phon].join(' ').toLowerCase().includes(q));
+    }
+    if (savedCountNote) {
+      if (visible.length < list.length) {
+        savedCountNote.textContent = q
+          ? `${visible.length} of ${list.length} saved words match your search.`
+          : `${visible.length} ${langName} word${visible.length === 1 ? '' : 's'} saved.`;
+        savedCountNote.hidden = false;
+      } else {
+        savedCountNote.hidden = true;
+      }
+    }
+    if (!visible.length) {
+      savedList.innerHTML = q
+        ? `<li class="saved-item saved-empty">No saved ${langName} words match “${esc(savedQuery.trim())}”. Try a different spelling, or clear the search.</li>`
+        : `<li class="saved-item saved-empty">No saved ${langName} words yet. Switch to look up a ${langName} word and it will be saved here.</li>`;
+      return;
+    }
+    savedList.innerHTML = visible.map((x) => {
       const langName = x.lang === 'zh' ? '中文' : 'English';
       let meta = x.kind === 'sentence' ? 'Sentence' : (x.pos ? posLabel(x.pos) : 'Word');
       if (x.qReps > 0) meta += x.qBox >= 4 ? ' · Mastered' : (x.qDue && x.qDue <= Date.now() ? ' · Review due' : ' · In review');
@@ -2658,11 +2499,17 @@
       saveToSaved(model);
       if (model.kind === 'sentence') enrichSentenceQuiz(model);
       loadSamples(model, req);
-      loadPicture(model, req);
     } catch (err) {
       if (req !== state.requestId) return;
       state.onlineTerm = text;
-      showError(err, { lang, text });
+      // Not-found lookups clear any previous result (showError empties
+      // the result area) and offer likely intended words as chips.
+      let suggestions = [];
+      if (err && err.code === 'notfound') {
+        try { suggestions = await notFoundSuggestions(text, lang); } catch (_) { suggestions = []; }
+        if (req !== state.requestId) return;
+      }
+      showError(err, { lang, text, suggestions });
       syncUrl(text);
     }
   }
@@ -2689,6 +2536,26 @@
     else input.removeAttribute('lang');
     langHint.textContent = HINTS[state.langPref];
     if (pinyinBarEl) { pinyinBarEl.hidden = true; pinyinBarEl.innerHTML = ''; }
+    if (savedSearchEl) {
+      savedSearchEl.placeholder = state.langPref === 'zh' ? '搜索已保存的中文词语…' : 'Search saved English words…';
+      savedSearchEl.setAttribute('lang', state.langPref === 'zh' ? 'zh-Hans' : 'en');
+    }
+    // The toggle also filters the Saved tab to this language only.
+    renderSaved();
+  }
+
+  if (savedSearchEl) {
+    savedSearchEl.addEventListener('input', () => {
+      savedQuery = savedSearchEl.value;
+      renderSaved();
+    });
+    savedSearchEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && savedSearchEl.value) {
+        savedSearchEl.value = '';
+        savedQuery = '';
+        renderSaved();
+      }
+    });
   }
 
   function setRate(r) {
@@ -2853,6 +2720,8 @@
     const lookupBtn = target.closest('[data-lookup]');
     if (lookupBtn) {
       const q = lookupBtn.dataset.lookup || '';
+      const lookupLang = lookupBtn.dataset.lookupLang || '';
+      if (lookupLang === 'en' || lookupLang === 'zh') setLangPref(lookupLang);
       input.value = q;
       clearBtn.hidden = !q.trim();
       runLookup(q);

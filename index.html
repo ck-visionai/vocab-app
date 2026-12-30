@@ -95,7 +95,7 @@
 
       <div class="how-steps" id="howSteps" aria-label="How to use WordLens">
         <div class="how-step"><span class="how-num" aria-hidden="true">1</span><div><strong>Type a word</strong><p>English, 中文, or pinyin like <em>kai xing</em> → 开心</p></div></div>
-        <div class="how-step"><span class="how-num" aria-hidden="true">2</span><div><strong>Hear it, see it</strong><p>Voice, picture and example sentences</p></div></div>
+        <div class="how-step"><span class="how-num" aria-hidden="true">2</span><div><strong>Hear it, use it</strong><p>Voice and example sentences</p></div></div>
         <div class="how-step"><span class="how-num" aria-hidden="true">3</span><div><strong>Save &amp; play</strong><p>Lookups save automatically — quiz yourself in Play</p></div></div>
       </div>
     </section>
@@ -116,6 +116,11 @@
         </div>
         <button type="button" class="ghost-btn saved-clear" id="savedClear">Clear all</button>
       </div>
+      <div class="saved-search" id="savedSearchRow" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+        <input type="search" id="savedSearch" placeholder="Search saved words…" aria-label="Search saved words" autocomplete="off">
+      </div>
+      <p class="saved-note" id="savedCountNote" hidden></p>
       <ul id="savedList" class="saved-list"></ul>
     </section>
 
@@ -125,7 +130,7 @@
   </main>
 
   <footer class="footer">
-    <p id="sourcesText" class="sources-text" hidden>Definitions: offline <a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noopener">ECDICT</a> (English, MIT) and <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">CC-CEDICT</a> (Chinese, CC BY-SA 4.0, MDBG), shown in simplified Chinese. Chinese lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT), with an optional tap-only online check of a community Wiktionary dictionary (freedictionaryapi.com, CC BY-SA) that puts British and Singapore senses first, plus a link to the authoritative British entry at Oxford Learner's. Every lookup is saved in this browser, and the Review game quizzes those saved words (multiple choice, flashcards, and matching) with spaced repetition, XP, levels, and a daily streak. Voice: text-to-speech audio from Youdao and Google Translate, spoken for the exact word or sentence shown, with your browser's built-in speech as fallback. Pictures: built-in animated visuals drawn in the app (no stock photos). Sample sentences: from Tatoeba (CC BY 2.0 FR). The plain explanation is built from the dictionary definition with simple wording rules. It is a study aid, not an official entry. <button type="button" class="link-btn" id="attributionsOpen">Attributions</button></p>
+    <p id="sourcesText" class="sources-text" hidden>Definitions: offline <a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noopener">ECDICT</a> (English, MIT) and <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">CC-CEDICT</a> (Chinese, CC BY-SA 4.0, MDBG), shown in simplified Chinese. Chinese lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT), with an optional tap-only online check of a community Wiktionary dictionary (freedictionaryapi.com, CC BY-SA) that puts British and Singapore senses first, plus a link to the authoritative British entry at Oxford Learner's. Every lookup is saved in this browser, and the Review game quizzes those saved words (multiple choice, flashcards, and matching) with spaced repetition, XP, levels, and a daily streak. Voice: text-to-speech audio from Youdao and Google Translate, spoken for the exact word or sentence shown, with your browser's built-in speech as fallback. Sample sentences: from Tatoeba (CC BY 2.0 FR). The plain explanation is built from the dictionary definition with simple wording rules. It is a study aid, not an official entry. <button type="button" class="link-btn" id="attributionsOpen">Attributions</button></p>
   </footer>
 
   <dialog id="attributionsDialog" class="attr-dialog" aria-labelledby="attrTitle">
@@ -142,7 +147,7 @@
         <li><strong>CC-CEDICT</strong> (Chinese–English data) by MDBG and contributors — Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Simplified Chinese headwords with numbered pinyin and English glosses. <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">mdbg.net</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></li>
       </ul>
       <h3>Online services (examples, voice)</h3>
-      <p>Chinese dictionary lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT); the “Check the online community dictionary” and “More senses online” buttons fetch the service below only when tapped. The other services load example sentences and spoken audio after a result is shown. Pictures are built-in animated visuals — no stock photos are fetched.</p>
+      <p>Chinese dictionary lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT); the “Check the online community dictionary” and “More senses online” buttons fetch the service below only when tapped. The other services load example sentences and spoken audio after a result is shown.</p>
       <ul>
         <li><strong>freedictionaryapi.com</strong> — community dictionary data derived from English Wiktionary (CC BY-SA 4.0), fetched only on tap for English words ECDICT misses or for extra British/Singapore senses. Authoritative British learner entries: <a href="https://www.oxfordlearnersdictionaries.com/" target="_blank" rel="noopener">Oxford Learner's Dictionaries</a> (free).</li>
         <li><strong>jieba</strong> (MIT License) — word-frequency data used only to rank Chinese pinyin candidates (most common first) in the built-in pinyin input; the Chinese word segmenter is likewise based on jieba. <a href="https://github.com/fxsjy/jieba" target="_blank" rel="noopener">github.com/fxsjy/jieba</a></li>
