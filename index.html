@@ -115,7 +115,10 @@
           <h2 id="savedTitle" class="saved-title">Saved words</h2>
           <p class="saved-sub">Words and sentences you looked up. They stay in this browser for your review.</p>
         </div>
-        <button type="button" class="ghost-btn saved-clear" id="savedClear">Clear all</button>
+        <div class="saved-actions">
+          <button type="button" class="ghost-btn saved-export" id="exportOpen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>Print / Download</button>
+          <button type="button" class="ghost-btn saved-clear" id="savedClear">Clear all</button>
+        </div>
       </div>
       <div class="saved-search" id="savedSearchRow" hidden>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
@@ -133,6 +136,44 @@
   <footer class="footer">
     <p id="sourcesText" class="sources-text" hidden>Definitions: offline <a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noopener">ECDICT</a> (English, MIT) and <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">CC-CEDICT</a> (Chinese, CC BY-SA 4.0, MDBG), shown in simplified Chinese. Chinese lookup is fully offline (CC-CEDICT only). English lookup is offline-first (ECDICT), with an optional tap-only online check of a community Wiktionary dictionary (freedictionaryapi.com, CC BY-SA) that puts British and Singapore senses first, plus a link to the authoritative British entry at Oxford Learner's. Every lookup is saved in this browser, and the Review game quizzes those saved words (multiple choice, flashcards, and matching) with spaced repetition, XP, levels, and a daily streak. Voice: text-to-speech audio from Youdao and Google Translate, spoken for the exact word or sentence shown, with your browser's built-in speech as fallback. Sample sentences: from Tatoeba (CC BY 2.0 FR). The plain explanation is built from the dictionary definition with simple wording rules. It is a study aid, not an official entry. <button type="button" class="link-btn" id="attributionsOpen">Attributions</button></p>
   </footer>
+
+  <dialog id="exportDialog" class="attr-dialog export-dialog" aria-labelledby="exportTitle">
+    <div class="attr-head">
+      <h2 id="exportTitle">Print / download saved words</h2>
+      <button type="button" class="attr-close" id="exportClose" aria-label="Close export options">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="export-body">
+      <p class="export-label" id="exportScopeLabel">Words to include</p>
+      <div class="export-scope" role="group" aria-labelledby="exportScopeLabel">
+        <button type="button" class="export-scope-btn" data-export-scope="en" aria-pressed="false">English only</button>
+        <button type="button" class="export-scope-btn" data-export-scope="zh" aria-pressed="false">中文 only</button>
+        <button type="button" class="export-scope-btn" data-export-scope="both" aria-pressed="false">Both</button>
+      </div>
+      <fieldset class="export-fieldset">
+        <legend>Show on the sheet</legend>
+        <label><input type="checkbox" id="exportOptMeaning" checked> Meaning</label>
+        <label><input type="checkbox" id="exportOptPhon" checked> Pronunciation / pinyin</label>
+        <label><input type="checkbox" id="exportOptPos"> Word type</label>
+      </fieldset>
+      <fieldset class="export-fieldset">
+        <legend>Layout</legend>
+        <label><input type="radio" name="exportLayout" value="list" checked> Study list</label>
+        <label><input type="radio" name="exportLayout" value="columns"> Two columns (word | meaning)</label>
+      </fieldset>
+      <p class="fine" id="exportNote"></p>
+      <div id="exportList" class="export-list"></div>
+      <p class="fine export-hint" id="exportHint" hidden>Select at least one word.</p>
+      <div class="export-actions">
+        <button type="button" class="btn-go" id="exportWordBtn">Download Word</button>
+        <button type="button" class="ghost-btn" id="exportPrintBtn">Print / Save as PDF</button>
+      </div>
+      <p class="fine">Word downloads as a .doc you can open in Word; Print sends the same sheet to your printer or “Save as PDF”. Example sentences are not saved with words yet, so they are not included.</p>
+    </div>
+  </dialog>
+
+  <div id="printArea" aria-hidden="true"></div>
 
   <dialog id="attributionsDialog" class="attr-dialog" aria-labelledby="attrTitle">
     <div class="attr-head">

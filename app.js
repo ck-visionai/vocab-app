@@ -144,6 +144,8 @@
   const savedSearchEl = $('#savedSearch');
   const savedSearchRow = $('#savedSearchRow');
   const savedCountNote = $('#savedCountNote');
+  const exportOpenBtn = $('#exportOpen');
+  const exportDialogEl = $('#exportDialog');
   const savedJump = $('#savedJump');
   const savedCount = $('#savedCount');
   const savedClear = $('#savedClear');
@@ -963,6 +965,9 @@
 
   // Offline first: Chinese words come from CC-CEDICT (simplified keys).
   async function buildChinese(text) {
+    // Pure-Latin input is never a Chinese word or sentence, however
+    // long ("importance" in 中文 mode): not-found with suggestions.
+    if (!CJK_RE.test(text)) throw missingOfflineError(text, 'zh');
     const compact = text.replace(/\s+/g, '');
     const cjkCount = [...compact].filter((c) => /[\u3400-\u9FFF]/.test(c)).length;
     const sentenceLike = /[。！？；，,.!?;]/.test(text) || compact.length > 8;
@@ -1662,10 +1667,18 @@
       return raw
         .filter((x) => x && typeof x.term === 'string' && x.term.trim())
         .map((x) => {
+          // Self-healing migration: a saved entry's language follows
+          // its term's script, not whatever mode saved it. Entries
+          // mis-saved by older routing (e.g. English "importance"
+          // stored as a Chinese sentence) move to the right language
+          // — and a single Latin word back to a word — on load.
+          const termText = cleanText(x.term);
+          const scriptLang = CJK_RE.test(termText) ? 'zh' : 'en';
+          const singleLatinWord = scriptLang === 'en' && /^[A-Za-z][A-Za-z'\-]*$/.test(termText);
           const e = {
-            term: cleanText(x.term),
-            lang: x.lang === 'zh' ? 'zh' : 'en',
-            kind: x.kind === 'sentence' ? 'sentence' : 'word',
+            term: termText,
+            lang: scriptLang,
+            kind: (x.kind === 'sentence' && !singleLatinWord) ? 'sentence' : 'word',
             pos: typeof x.pos === 'string' ? x.pos : '',
             meaning: typeof x.meaning === 'string' ? cleanText(x.meaning) : '',
             at: Number(x.at) || 0,
@@ -1840,6 +1853,7 @@
     if (savedClear) savedClear.hidden = !has;
     if (savedCount) savedCount.textContent = String(list.length);
     if (savedSearchRow) savedSearchRow.hidden = !has;
+    if (exportOpenBtn) exportOpenBtn.hidden = !has;
     if (!savedList) return;
     if (!has) {
       if (savedCountNote) savedCountNote.hidden = true;
@@ -1886,6 +1900,194 @@
         <button type="button" class="saved-remove" data-remove-saved="${esc(x.term)}" aria-label="Remove ${esc(x.term)} from saved words">${TRASH_SVG}</button>
       </li>`;
     }).join('');
+  }
+
+  /* ============================================================
+     Export saved words: pick a language scope and individual words,
+     then download a Word document or print / save as PDF. The sheet
+     respects the Saved tab's current search filter.
+     ============================================================ */
+  let exportScope = 'en';
+  let exportPool = [];
+  const exportSelected = new Set();
+  const exportKeyOf = (x) => x.lang + ':' + x.term;
+
+  function exportPoolFor(scope) {
+    let pool = loadSaved().filter((x) => scope === 'both' || x.lang === scope);
+    const q = savedQuery.trim().toLowerCase();
+    if (q) pool = pool.filter((x) => [x.term, x.meaning, x.answer, x.phon].join(' ').toLowerCase().includes(q));
+    return pool;
+  }
+
+  function exportOptions() {
+    const meaningEl = $('#exportOptMeaning');
+    const phonEl = $('#exportOptPhon');
+    const posEl = $('#exportOptPos');
+    const layoutEl = document.querySelector('input[name="exportLayout"]:checked');
+    return {
+      meaning: !meaningEl || meaningEl.checked,
+      phon: !phonEl || phonEl.checked,
+      pos: !!(posEl && posEl.checked),
+      columns: !!layoutEl && layoutEl.value === 'columns',
+    };
+  }
+
+  function exportDateStamp() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function buildExportInner(entries, opts) {
+    const groups = { en: [], zh: [] };
+    for (const x of entries) groups[x.lang === 'zh' ? 'zh' : 'en'].push(x);
+    const scopeLabel = exportScope === 'both' ? 'English & 中文' : (exportScope === 'zh' ? '中文' : 'English');
+    let html = `<h1>WordLens saved words — ${esc(scopeLabel)}</h1>`
+      + `<p class="print-meta">${entries.length} word${entries.length === 1 ? '' : 's'} · ${exportDateStamp()}</p>`;
+    for (const lang of ['en', 'zh']) {
+      const rows = groups[lang];
+      if (!rows.length) continue;
+      html += `<h2>${lang === 'zh' ? '中文' : 'English'} (${rows.length})</h2>`;
+      if (opts.columns) {
+        html += '<table><thead><tr><th>Word</th>' + (opts.meaning ? '<th>Meaning</th>' : '') + '</tr></thead><tbody>';
+        for (const x of rows) {
+          html += `<tr><td><span class="print-term" lang="${lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(x.term)}</span>`
+            + (opts.phon && x.phon ? `<span class="print-phon">${esc(x.phon)}</span>` : '')
+            + (opts.pos && x.pos ? `<span class="print-pos">${esc(posLabel(x.pos))}</span>` : '')
+            + '</td>'
+            + (opts.meaning ? `<td>${esc(x.meaning || '')}</td>` : '')
+            + '</tr>';
+        }
+        html += '</tbody></table>';
+      } else {
+        for (const x of rows) {
+          html += `<div class="print-row"><span class="print-term" lang="${lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(x.term)}</span>`
+            + (opts.phon && x.phon ? `<span class="print-phon">${esc(x.phon)}</span>` : '')
+            + (opts.pos && x.pos ? `<span class="print-pos">${esc(posLabel(x.pos))}</span>` : '')
+            + (opts.meaning && x.meaning ? `<span class="print-meaning">${esc(x.meaning)}</span>` : '')
+            + '</div>';
+        }
+      }
+    }
+    return html;
+  }
+
+  function buildWordDocument(inner) {
+    return '<!doctype html><html><head><meta charset="utf-8"><style>'
+      + 'body{font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",Calibri,Arial,sans-serif;color:#1B1233;margin:24px}'
+      + 'h1{font-size:22px;margin:0 0 4px}.print-meta{color:#666;font-size:12px;margin:0 0 18px}'
+      + 'h2{font-size:16px;margin:20px 0 8px;border-bottom:2px solid #1B1233;padding-bottom:4px}'
+      + 'table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;padding:7px 9px;text-align:left;vertical-align:top}th{background:#f2eefc}'
+      + '.print-row{padding:8px 0;border-bottom:1px solid #e3ddf2}.print-term{font-weight:700;font-size:15px}'
+      + '.print-phon{color:#777;font-size:12px;margin-left:8px}.print-pos{color:#999;font-size:11px;text-transform:uppercase;margin-left:6px}'
+      + '.print-meaning{display:block;margin-top:2px}'
+      + `</style></head><body>${inner}</body></html>`;
+  }
+
+  function selectedExportEntries() {
+    return exportPool.filter((x) => exportSelected.has(exportKeyOf(x)));
+  }
+
+  function syncExportActions() {
+    const n = selectedExportEntries().length;
+    const wordBtn = $('#exportWordBtn');
+    const printBtn = $('#exportPrintBtn');
+    const hint = $('#exportHint');
+    if (wordBtn) wordBtn.disabled = n === 0;
+    if (printBtn) printBtn.disabled = n === 0;
+    if (hint) hint.hidden = n > 0;
+  }
+
+  function refreshExportList(resetSelection) {
+    exportPool = exportPoolFor(exportScope);
+    if (resetSelection) {
+      exportSelected.clear();
+      for (const x of exportPool) exportSelected.add(exportKeyOf(x));
+    } else {
+      const keys = new Set(exportPool.map(exportKeyOf));
+      for (const k of [...exportSelected]) if (!keys.has(k)) exportSelected.delete(k);
+    }
+    const listEl = $('#exportList');
+    const noteEl = $('#exportNote');
+    if (noteEl) {
+      const q = savedQuery.trim();
+      noteEl.textContent = q
+        ? `Showing your current Saved search “${q}” — ${exportPool.length} word${exportPool.length === 1 ? '' : 's'} in scope.`
+        : `${exportPool.length} saved word${exportPool.length === 1 ? '' : 's'} in scope — tap to include or exclude each one.`;
+    }
+    if (listEl) {
+      if (!exportPool.length) {
+        listEl.innerHTML = '<p class="fine">No saved words match this scope and search.</p>';
+      } else {
+        let html = '';
+        for (const lang of ['en', 'zh']) {
+          const rows = exportPool.filter((x) => x.lang === lang);
+          if (!rows.length) continue;
+          html += `<div class="export-group"><div class="export-group-head"><strong>${lang === 'zh' ? '中文' : 'English'} (${rows.length})</strong>`
+            + `<span class="export-group-actions"><button type="button" class="export-mini-btn" data-export-group-all="${lang}">Select all</button>`
+            + `<button type="button" class="export-mini-btn" data-export-group-none="${lang}">None</button></span></div>`;
+          for (const x of rows) {
+            const key = exportKeyOf(x);
+            html += `<label class="export-row"><input type="checkbox" data-export-key="${esc(key)}"${exportSelected.has(key) ? ' checked' : ''}>`
+              + `<span><span class="export-term${lang === 'zh' ? ' zh' : ''}" lang="${lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(x.term)}</span>`
+              + (x.meaning ? `<span class="export-preview">${esc(x.meaning)}</span>` : '')
+              + '</span></label>';
+          }
+          html += '</div>';
+        }
+        listEl.innerHTML = html;
+      }
+    }
+    syncExportActions();
+  }
+
+  function syncExportScopeBtns() {
+    $$('.export-scope-btn').forEach((b) => {
+      const on = b.dataset.exportScope === exportScope;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  function openExport() {
+    exportScope = state.langPref === 'zh' ? 'zh' : 'en';
+    syncExportScopeBtns();
+    refreshExportList(true);
+    const dlg = exportDialogEl;
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') { try { dlg.showModal(); return; } catch (_) { /* fall through */ } }
+    dlg.setAttribute('open', '');
+  }
+
+  function closeExport() {
+    const dlg = exportDialogEl;
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') dlg.close();
+    else dlg.removeAttribute('open');
+  }
+
+  function downloadExportWord() {
+    const entries = selectedExportEntries();
+    if (!entries.length) return;
+    const doc = buildWordDocument(buildExportInner(entries, exportOptions()));
+    const blob = new Blob(['\ufeff' + doc], { type: 'application/msword' });
+    const scopeName = exportScope === 'both' ? 'both' : (exportScope === 'zh' ? 'chinese' : 'english');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wordlens-saved-${scopeName}-${exportDateStamp()}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function printExport() {
+    const entries = selectedExportEntries();
+    if (!entries.length) return;
+    const area = $('#printArea');
+    if (area) area.innerHTML = buildExportInner(entries, exportOptions());
+    window.print();
   }
 
   /* ============================================================
@@ -2494,7 +2696,22 @@
           } catch (_) { model = null; }
         }
       }
-      if (!model) model = lang === 'zh' ? await buildChinese(text) : await buildEnglish(text);
+      if (!model) {
+        // Route by the text's own script, not the toggle: the toggle is
+        // a preference (placeholder, IME, Saved filter), while the word
+        // itself decides the dictionary. Latin text in 中文 mode goes
+        // to English when it is a real English word; otherwise (failed
+        // pinyin conversion) it takes the Chinese not-found path.
+        if (CJK_RE.test(text)) {
+          model = await buildChinese(text);
+        } else if (state.langPref === 'zh' && isPinyinLike(text)) {
+          const single = cleanText(text).toLowerCase();
+          const enHit = /^[a-z][a-z'\-]*$/.test(single) ? await lookupEnglishOffline(single).catch(() => null) : null;
+          model = enHit ? extractEnglishWordOffline(enHit.key, enHit.entry, enHit.base) : await buildChinese(text);
+        } else {
+          model = await buildEnglish(text);
+        }
+      }
       if (req !== state.requestId) return;
       state.current = model;
       render(model, opts.moveFocus !== false);
@@ -2888,6 +3105,47 @@
       if (e.target === attrDialog && typeof attrDialog.close === 'function') attrDialog.close();
     });
   }
+
+  if (exportOpenBtn) exportOpenBtn.addEventListener('click', openExport);
+  const exportCloseBtn = $('#exportClose');
+  if (exportCloseBtn) exportCloseBtn.addEventListener('click', closeExport);
+  if (exportDialogEl) {
+    exportDialogEl.addEventListener('click', (e) => {
+      if (e.target === exportDialogEl && typeof exportDialogEl.close === 'function') exportDialogEl.close();
+    });
+  }
+  $$('.export-scope-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      exportScope = b.dataset.exportScope || 'both';
+      syncExportScopeBtns();
+      refreshExportList(true);
+    });
+  });
+  const exportListEl = $('#exportList');
+  if (exportListEl) {
+    exportListEl.addEventListener('change', (e) => {
+      const cb = e.target && e.target.dataset ? e.target.closest('[data-export-key]') : null;
+      if (!cb) return;
+      if (cb.checked) exportSelected.add(cb.dataset.exportKey);
+      else exportSelected.delete(cb.dataset.exportKey);
+      syncExportActions();
+    });
+    exportListEl.addEventListener('click', (e) => {
+      const allBtn = e.target.closest('[data-export-group-all]');
+      const noneBtn = e.target.closest('[data-export-group-none]');
+      if (allBtn) {
+        for (const x of exportPool) if (x.lang === allBtn.dataset.exportGroupAll) exportSelected.add(exportKeyOf(x));
+        refreshExportList(false);
+      } else if (noneBtn) {
+        for (const x of exportPool) if (x.lang === noneBtn.dataset.exportGroupNone) exportSelected.delete(exportKeyOf(x));
+        refreshExportList(false);
+      }
+    });
+  }
+  const exportWordBtn = $('#exportWordBtn');
+  if (exportWordBtn) exportWordBtn.addEventListener('click', downloadExportWord);
+  const exportPrintBtn = $('#exportPrintBtn');
+  if (exportPrintBtn) exportPrintBtn.addEventListener('click', printExport);
 
   setLangPref(storedLangPref());
   renderSaved();
