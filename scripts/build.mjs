@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 
-const FILES = ['index.html', '404.html', 'styles.css', 'app.js', 'favicon.svg', '_headers'];
-const DIRS = ['vendor'];
+const FILES = ['index.html', '404.html', 'styles.css', 'app.js', 'favicon.svg', '_headers', 'manifest.webmanifest', 'sw.js'];
+const DIRS = ['vendor', 'icons'];
 
 await rm(DIST, { recursive: true, force: true });
 await mkdir(DIST, { recursive: true });
@@ -22,4 +22,4 @@ for (const dir of DIRS) {
 // Offline dictionary files: public/data/*.json -> dist/data/*.json (served at /data/).
 await cp(path.join(ROOT, 'public', 'data'), path.join(DIST, 'data'), { recursive: true });
 
-console.log(`Built dist/ with ${FILES.length} files and ${DIRS.length + 1} folder(s) (vendor/, data/).`);
+console.log(`Built dist/ with ${FILES.length} files and ${DIRS.length + 1} folder(s) (vendor/, icons/, data/).`);

@@ -112,6 +112,10 @@ You can deep-link a lookup: `http://localhost:8000/?q=serendipity`. The address 
 - Loading shows a placeholder skeleton card, so the page does not jump when the result arrives.
 - Motion is reduced when the OS asks for reduced motion. Hover effects only run on devices with a mouse.
 
+## Install on a phone (PWA)
+
+WordLens is an installable Progressive Web App. On Android Chrome, open the live site and tap install (bottom prompt, or ⋮ menu → Install app / Add to Home screen); on iPhone Safari use Share → Add to Home Screen. The service worker (`sw.js`) caches the app shell on install and each dictionary file after its first online use, so lookups keep working fully offline afterwards. Saved words stay in that browser profile's storage — use Saved → Print / Download to back them up. Bump `CACHE_VERSION` in `sw.js` when shell files change incompatibly.
+
 ## Hosting
 
 The app is static files: `dist/` (built by `npm run build`). Any static host works. Use an HTTPS address.

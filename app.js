@@ -3147,6 +3147,14 @@
   const exportPrintBtn = $('#exportPrintBtn');
   if (exportPrintBtn) exportPrintBtn.addEventListener('click', printExport);
 
+  // PWA: register the service worker (offline shell + dictionaries).
+  // Failure is silent — the app works normally without it.
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    });
+  }
+
   setLangPref(storedLangPref());
   renderSaved();
   showView('search');

@@ -1,0 +1,17 @@
+{
+  "name": "WordLens",
+  "short_name": "WordLens",
+  "description": "Look up English and Chinese words and sentences. Dictionary meaning, a simple explanation, hear it read aloud, and follow a visual usage map.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#16102A",
+  "theme_color": "#16102A",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
