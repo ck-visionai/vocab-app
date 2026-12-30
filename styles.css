@@ -721,6 +721,7 @@ main {
 .sample-text.zh { font-family: var(--font-zh); font-weight: 600; letter-spacing: 0; }
 .sample-trans { margin: 5px 0 0; color: var(--ink-2); font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; }
 .sample-trans.zh { font-family: var(--font-zh); }
+.sample-context { margin: 6px 0 0; color: var(--ink-3); font-size: .82rem; line-height: 1.5; overflow-wrap: anywhere; }
 .sample-listen {
   display: inline-flex;
   align-items: center;
@@ -1908,11 +1909,21 @@ main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 .anim-tear { animation: scene-tear 2.2s ease-in infinite; }
 .anim-nod { animation: scene-nod 2.6s ease-in-out infinite; transform-origin: 50% 85%; transform-box: fill-box; }
 .anim-heart { animation: scene-pulse 1.8s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+.anim-wave { animation: scene-wave 1.6s ease-in-out infinite; transform-origin: 50% 90%; transform-box: fill-box; }
+.anim-floaty { animation: scene-floaty 2.4s ease-in-out infinite; }
+.anim-spin-slow { animation: scene-spin 14s linear infinite; transform-origin: center; transform-box: fill-box; }
+.anim-sway { animation: scene-sway 3s ease-in-out infinite; transform-origin: 50% 100%; transform-box: fill-box; }
+.anim-drip { animation: scene-drip 1.4s ease-in infinite; }
 @keyframes scene-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes scene-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.12); } }
 @keyframes scene-tear { 0% { transform: translateY(0); opacity: 0; } 25% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(22px); opacity: 0; } }
 @keyframes scene-nod { 0%, 100% { transform: rotate(0deg); } 35% { transform: rotate(8deg); } 65% { transform: rotate(0deg); } }
 @keyframes scene-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@keyframes scene-wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-22deg); } }
+@keyframes scene-floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes scene-spin { to { transform: rotate(360deg); } }
+@keyframes scene-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(6deg); } }
+@keyframes scene-drip { 0% { transform: translateY(0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(7px); opacity: 0; } }
 
 /* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {

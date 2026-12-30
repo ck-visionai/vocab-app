@@ -669,8 +669,8 @@
 
   /* ============================================================
      Dictionary lookup is offline-only (ECDICT + CC-CEDICT).
-     Pictures (Wikipedia/Commons), Tatoeba examples, and online
-     TTS still load after a result, in their own sections below.
+     The animated visual is built into the app; Tatoeba examples and
+     online TTS still load after a result, in their own sections below.
      ============================================================ */
 
   /* ============================================================
@@ -734,7 +734,7 @@
       plainMain: plainEnglishFor(clearest.def),
       plainExtraLabel: plainExtra ? '中文' : '',
       plainExtra,
-      plainNote: 'Built from the ECDICT definition with simple wording rules. The 中文 line is the ECDICT translation. It is not an official entry.',
+      plainNote: '',
       primaryDef: primary.def,
       source: 'ECDICT · offline dictionary (MIT)',
       note: baseForm ? `Base form: ${baseForm}` : '',
@@ -774,7 +774,7 @@
       plainMain: glossy ? `It means ${glossy}.` : '',
       plainExtraLabel: '',
       plainExtra: null,
-      plainNote: 'Built from the CC-CEDICT English glosses. It is a study aid, not an official entry.',
+      plainNote: '',
       primaryDef,
       source: 'CC-CEDICT · offline dictionary (CC BY-SA 4.0)',
       note: '',
@@ -926,7 +926,6 @@
             ${listenButton(m, false)}
             ${rateGroup()}
           </div>
-          <p class="listen-hint">${isSentence ? 'Pick 0.6× or 0.8× to hear the sentence more slowly.' : 'Pick 0.6× or 0.8× to hear the word more slowly.'}</p>
         </div>`
       : '<p class="fine">Voice playback is not supported in this browser.</p>';
     return `<article class="card word-card ${isSentence ? 'is-sentence' : 'is-word'}">
@@ -951,284 +950,281 @@
         <h3 class="card-kicker">${PICTURE_SVG} Picture</h3>
         <span class="source-pill">Visual meaning</span>
       </header>
-      <div class="picture-body"><p class="samples-loading">Finding a picture…</p></div>
+      <div class="picture-body"><p class="samples-loading">Making your animated visual…</p></div>
     </article>`;
   }
 
-  function safeHttpUrl(u) {
-    try {
-      const url = new URL(String(u));
-      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
-    } catch (_) { return ''; }
+  // Built-in animated visuals — no stock photos. A friendly gradient-orb
+  // mascot whose face and props match the word's category, drawn as
+  // inline SVG and animated with CSS (reduced-motion still applies).
+  // Suitable for younger teens (13-16): soft expressions, no
+  // distressing imagery, and it works fully offline.
+  const SCENE_LABELS = {
+    happy: 'Animated smiling mascot showing happiness',
+    excited: 'Animated excited mascot with sparkles',
+    laugh: 'Animated laughing mascot',
+    love: 'Animated mascot with floating hearts',
+    proud: 'Animated proud mascot with a star',
+    calm: 'Animated calm mascot with closed, peaceful eyes',
+    sad: 'Animated gentle mascot with a tear, showing sadness or regret',
+    worried: 'Animated worried mascot with a sweat drop',
+    angry: 'Animated mildly annoyed mascot',
+    surprised: 'Animated surprised mascot',
+    thank: 'Animated mascot bowing in thanks',
+    greeting: 'Animated mascot waving hello',
+    think: 'Animated mascot thinking, with a question mark',
+    idea: 'Animated mascot with a lightbulb idea',
+    curious: 'Animated curious mascot',
+    sleepy: 'Animated sleepy mascot with floating Zs',
+    study: 'Animated mascot reading a book',
+    write: 'Animated mascot with a pencil, ready to write',
+    music: 'Animated mascot enjoying music',
+    sport: 'Animated sporty mascot with a headband',
+    eat: 'Animated mascot with a steaming bowl of food',
+    friends: 'Animated mascot with two friends',
+    rain: 'Animated mascot under a rain cloud',
+    sun: 'Animated mascot surrounded by sunshine',
+    snow: 'Animated mascot wearing a winter scarf',
+    plant: 'Animated mascot with a sprouting plant',
+    flower: 'Animated mascot with a flower',
+    sea: 'Animated mascot by the sea waves',
+    time: 'Animated mascot with a clock',
+    money: 'Animated mascot with a gold coin',
+    tech: 'Animated mascot holding a phone',
+    home: 'Animated mascot in front of a home',
+    travel: 'Animated mascot ready to travel',
+    cat: 'Animated cat mascot with whiskers',
+    dog: 'Animated dog mascot with floppy ears',
+    bird: 'Animated bird mascot',
+    word: 'Animated WordLens mascot card for this word',
+  };
+
+  function heartProp(x, y, s, color, cls) {
+    return `<g transform="translate(${x} ${y}) scale(${s}) translate(-100 -33)"><path class="${cls || ''}" d="M96 22c2 4 7 4 7 9 0 4-4 6-7 9-3-3-7-5-7-9 0-5 5-5 7-9Z" fill="${color}"/></g>`;
+  }
+  function sparkleProp(x, y, s, color) {
+    return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-7L1.8-1.8L7 0L1.8 1.8L0 7L-1.8 1.8L-7 0L-1.8-1.8Z" fill="${color}"/></g>`;
   }
 
-  function imageLoads(url, timeout = 6000) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      let done = false;
-      const finish = (info) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        img.onload = null;
-        img.onerror = null;
-        resolve(info);
-      };
-      const timer = setTimeout(() => finish({ ok: false }), timeout);
-      img.onload = () => finish({ ok: true, w: img.naturalWidth || 0, h: img.naturalHeight || 0 });
-      img.onerror = () => finish({ ok: false });
-      img.src = url;
-    });
-  }
-
-  function scoreTitle(title, query) {
-    const t = String(title || '').toLowerCase();
-    const q = cleanText(query).toLowerCase();
-    if (!q) return 0;
-    const cleanT = t.replace(/^file:\s*/, '').replace(/\.[a-z0-9]+(\?|$)/, '').trim();
-    if (cleanT === q) return 8;
-    if (cleanT.startsWith(q)) return 6;
-    if (t.includes(q)) return 4;
-    const words = q.split(/\s+/).filter((w) => w.length >= 3);
-    return words.some((w) => t.includes(w)) ? 2 : 0;
-  }
-
-  const WIKI_HOST = { en: 'en.wikipedia.org', zh: 'zh.wikipedia.org' };
-
-  async function wikiPages(host, extra) {
-    const url = 'https://' + host + '/w/api.php?action=query&' + extra +
-      '&prop=pageimages|pageprops|info&inprop=url&piprop=thumbnail&pithumbsize=640&format=json&origin=*';
-    const res = await fetchJSON(url, 7000);
-    return res && res.data && res.data.query && res.data.query.pages ? Object.values(res.data.query.pages) : [];
-  }
-
-  function usableWikiPage(page) {
-    return !!page && page.missing === undefined && !(page.pageprops && page.pageprops.disambiguation);
-  }
-
-  async function wikiThumbPicture(host, page, word) {
-    if (!usableWikiPage(page)) return null;
-    const thumb = page.thumbnail && page.thumbnail.source ? safeHttpUrl(page.thumbnail.source) : '';
-    let thumbName = thumb;
-    try { thumbName = decodeURIComponent(thumb); } catch (_) { /* ignore */ }
-    if (!thumb || /\.svg/i.test(thumbName)) return null;
-    const loaded = await imageLoads(thumb);
-    if (!loaded.ok || loaded.w < 280) return null;
-    const title = cleanText(page.title || '');
-    const pageUrl = safeHttpUrl(page.fullurl) || ('https://' + host + '/wiki/' + encodeURIComponent(title || word));
-    return {
-      url: thumb,
-      alt: title ? `${word}: ${title}` : `Picture for ${word}`,
-      title,
-      creditHtml: `Image from <a href="${esc(pageUrl)}" target="_blank" rel="noopener">Wikipedia: ${esc(title || word)}</a>`,
-    };
-  }
-
-  // Picture relevance guards: a keyword hit is not a meaning match.
-  // "FEEL Happy Table" (a supermarket) must never illustrate 开心/happy.
-  const COMMONS_REJECT_RE = /\b(supermarket|department store|shopping mall|hypermarket|convenience store|parking lot|car park|restaurant|hotel|motel|signboard)\b|logo|icon|clipart|cartoon/i;
-  const ABSTRACT_REJECT_RE = /\b(table|building|street|city|shop|store|sign|ball|toy|painting|illustration|drawing|artwork|sketch|sculpture|statue|poster|memorial|wellcome|engraving|etching|cat|dog|puppy|kitten|animal|pet|horse|bird|fish|insect|spider|hitler|nazi|wwii|world war|soldier|military|rally|protest|riot|funeral|war)\b/i;
-  const EMOTION_TITLE_RE = /\b(happy|happiness|joy|joyful|smile|smiling|laugh|laughing|emotion|expression|portrait|sad|cry|crying|tear|tears|sorry|apologize|apologise|apologizing|apologising|disappointed|regret|worry|worried|anxious|afraid|scared|angry|lonely|bored|tired|thank|thanking|thanks|gratitude|grateful)\b/i;
-  const EMOTION_HINT_RE = /\b(feel|feeling|emotion|happy|sad|sorrow|grief|regret|sorry|unhappy|disappointed|apolog\w*|joy|joyful|angry|fear|afraid|love|hope|proud|excited|nervous|anxious|calm|tired|bored|interested|curious|surprised|worried|lonely|grateful|thank|gratitude|welcome|jealous|embarrassed|pain|hungry|thirsty|sick|cry|tears)\b/i;
-
-  function isAbstractPicture(model) {
-    if (!model) return false;
-    const pos = String(model.pos || '').toLowerCase();
-    if (/^(adjective|adj|adverb|adv)/.test(pos)) return true;
-    const firstDef = (model.senses && model.senses[0] && model.senses[0].defs && model.senses[0].defs[0] && model.senses[0].defs[0].def) || '';
-    const hay = [model.englishHint || '', model.primaryDef || '', firstDef].join(' ');
-    return EMOTION_HINT_RE.test(hay);
-  }
-
-  // Short action-phrase searches that return real-life photos of the
-  // emotion being shown (a person smiling, crying, apologizing...),
-  // instead of documents or artworks that merely mention the word.
-  function abstractActionQueries(core) {
-    const c = String(core || '').toLowerCase();
-    if (/\b(thank|gratitude|grateful)\b/.test(c)) return ['thanking', 'thank you'];
-    if (/\b(happy|happiness|joy|glad|delighted|cheerful|excited)\b/.test(c)) return ['happy smiling', 'smiling happy people'];
-    if (/\b(sad|sorrow|regret|sorry|unhappy|grief|disappointed)\b/.test(c)) return ['crying woman', 'sad crying face', 'sorry apologizing'];
-    if (/\b(angry|anger|mad|furious|annoyed)\b/.test(c)) return ['angry man face', 'angry woman'];
-    if (/\b(afraid|scared|fear|anxious|worried|nervous)\b/.test(c)) return ['scared face', 'worried person'];
-    if (/\b(tired|bored|sleepy|yawning)\b/.test(c)) return ['tired person face', 'yawning person'];
-    if (/\b(love|affection|fond)\b/.test(c)) return ['couple in love smiling', 'hugging happy people'];
-    return [String(core) + ' emotion', String(core) + ' face'];
-  }
-
-  function commonsTitleOk(title, abstract, mustWords) {
-    const t = String(title || '');
-    if (COMMONS_REJECT_RE.test(t)) return false;
-    if (!abstract) return true;
-    if (ABSTRACT_REJECT_RE.test(t)) return false;
-    if (!/\.(jpe?g|gif)(\?|$)/i.test(t)) return false;
-    const lower = t.toLowerCase();
-    // Require a visible human/action cue (English or Chinese) in the title;
-    // a bare keyword match (stage photo, logo, animal) falls through to
-    // the animated scene instead of showing a misleading picture.
-    const actionLike = /\b(woman|man|girl|boy|child|children|person|people|face|portrait|family|couple|student|teacher|baby|teenager|guy|lady|mother|father|friend|hand|hands|gesture|bow|bowing|nod|clasped|palms|firefighters?)\b/i.test(t)
-      || /鞠躬|合十|感谢|微笑|笑容|大笑|哭|眼泪|鼓掌|朋友|老师/.test(t);
-    if (!actionLike) return false;
-    if (EMOTION_TITLE_RE.test(t)) return true;
-    return (mustWords || []).some((w) => w && (lower.includes(String(w).toLowerCase()) || t.includes(String(w))));
-  }
-
-  // Wikipedia first: the lead image of the matching article, related articles, then a clean photo from the article body.
-  // For abstract/emotion words only the article's own lead image is trusted (no body-photo guessing).
-  async function wikiLeadPicture(word, lang, abstractOnlyLead) {
-    const host = WIKI_HOST[lang] || WIKI_HOST.en;
-    const pages = await wikiPages(host, 'redirects=1&titles=' + encodeURIComponent(word));
-    const page = pages[0];
-    const lead = await wikiThumbPicture(host, page, word);
-    if (lead) return lead;
-    if (abstractOnlyLead) return null;
-    // Only use the article that matches the word itself, so the picture keeps the right meaning.
-    if (!usableWikiPage(page) || !page.title) return null;
-    for (const title of [page.title]) {
-      try {
-        const res = await fetchJSON('https://' + host + '/api/rest_v1/page/media-list/' + encodeURIComponent(title), 7000);
-        const items = res && res.data && Array.isArray(res.data.items) ? res.data.items : [];
-        const good = items.filter((it) => it && it.type === 'image' &&
-          !/\.svg/i.test(it.title || '') &&
-          !/icon|logo|flag|symbol|commons-logo|wiki|question book|edit-|ambox|padlock/i.test(it.title || '') &&
-          Array.isArray(it.srcset) && it.srcset.length);
-        for (const it of good.slice(0, 3)) {
-          const src = safeHttpUrl(it.srcset[0].src);
-          if (!src) continue;
-          const loaded = await imageLoads(src);
-          if (!loaded.ok || loaded.w < 280) continue;
-          const fileName = cleanText(String(it.title || '').replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' '));
-          const pageUrl = safeHttpUrl('https://' + host + '/wiki/' + encodeURIComponent(title));
-          return {
-            url: src,
-            alt: fileName ? `${word}: ${fileName}` : `Picture for ${word}`,
-            title: fileName,
-            creditHtml: `Image from <a href="${esc(pageUrl)}" target="_blank" rel="noopener">Wikipedia: ${esc(title)}</a>`,
-          };
-        }
-      } catch (_) { /* try the next title. */ }
-    }
-    return null;
-  }
-
-  // Wikimedia Commons search as the last resort for concrete words.
-  // opts.abstract applies the emotion-title guard; opts.mustWords are
-  // title substrings that also count as a relevance match.
-  async function commonsPicture(query, word, opts) {
-    const q = cleanText(query);
-    if (!q) return null;
-    const abstract = !!(opts && opts.abstract);
-    const mustWords = (opts && opts.mustWords) || [];
-    const url = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=' +
-      encodeURIComponent(q + ' filetype:bitmap') +
-      '&gsrnamespace=6&gsrlimit=' + (abstract ? 12 : 6) + '&prop=imageinfo|categories&cllimit=20&iiprop=url|extmetadata&iiurlwidth=640&format=json&origin=*';
-    const res = await fetchJSON(url, 7000);
-    const pages = res && res.data && res.data.query && res.data.query.pages ? Object.values(res.data.query.pages) : [];
-    let candidates = pages
-      .filter((p) => p && Array.isArray(p.imageinfo) && p.imageinfo[0] && p.imageinfo[0].thumburl && !/\.svg(\?|$)/i.test(p.title || ''))
-      .filter((p) => commonsTitleOk(p.title, abstract, mustWords))
-      .filter((p) => {
-        // Abstract words need real-life photos, not artworks: Commons
-        // categories expose paintings/illustrations the filename hides.
-        if (!abstract) return true;
-        const cats = (p.categories || []).map((c) => c.title || '').join(' ');
-        return !/paintings?|illustration|drawing|artwork|engraving|sculpture|statues?/i.test(cats);
-      })
-      .map((p, i) => ({ p, i, score: scoreTitle(p.title, q) + (abstract && /\.gif(\?|$)/i.test(p.title || '') ? 3 : 0) }))
-      .sort((a, b) => b.score - a.score || a.i - b.i)
-      .slice(0, abstract ? 5 : 3);
-    if (abstract && candidates.length) {
-      // Generator search often omits categories (and batch title queries
-      // silently return none for some pages), so verify each candidate
-      // with its own categories lookup. Fail closed per candidate: only
-      // verified non-artwork photos may illustrate an abstract word;
-      // otherwise the animated scene is safer than guessing by filename.
-      const checks = await Promise.all(candidates.map(async (c) => {
-        try {
-          const r = await fetchJSON('https://commons.wikimedia.org/w/api.php?action=query&prop=categories&cllimit=20&titles=' + encodeURIComponent(c.p.title) + '&format=json&origin=*', 7000);
-          const pg = r && r.data && r.data.query && r.data.query.pages ? Object.values(r.data.query.pages)[0] : null;
-          return { title: c.p.title, ok: !!pg, cats: pg ? (pg.categories || []).map((x) => x.title || '').join(' ') : '' };
-        } catch (_) {
-          return { title: c.p.title, ok: false, cats: '' };
-        }
-      }));
-      const byTitle = new Map(checks.map((x) => [x.title, x]));
-      candidates = candidates.filter((c) => {
-        const x = byTitle.get(c.p.title);
-        return !!x && x.ok && !/paintings?|illustration|drawing|artwork|engraving|sculpture|statues?/i.test(x.cats);
-      });
-    }
-    for (const c of candidates) {
-      const info = c.p.imageinfo[0];
-      const thumb = safeHttpUrl(info.thumburl);
-      if (!thumb) continue;
-      const loaded = await imageLoads(thumb);
-      if (!loaded.ok || loaded.w < 280) continue;
-      const meta = info.extmetadata || {};
-      const strip = (v) => cleanText(String(v && v.value ? v.value : '').replace(/<[^>]*>/g, ''));
-      const artist = strip(meta.Artist).slice(0, 60);
-      const lic = strip(meta.LicenseShortName);
-      const fileUrl = safeHttpUrl(info.descriptionurl);
-      const title = cleanText(String(c.p.title || '').replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' '));
-      const artistHtml = artist ? (fileUrl ? `<a href="${esc(fileUrl)}" target="_blank" rel="noopener">${esc(artist)}</a>` : esc(artist)) : '';
-      const parts = ['Image'];
-      if (artistHtml) parts.push(artistHtml);
-      if (lic) parts.push(esc(lic));
-      parts.push(fileUrl ? `<a href="${esc(fileUrl)}" target="_blank" rel="noopener">Wikimedia Commons</a>` : 'Wikimedia Commons');
-      return {
-        url: thumb,
-        alt: title ? `${word}: ${title}` : `Picture for ${word}`,
-        title,
-        creditHtml: parts.join(' · '),
-      };
-    }
-    return null;
-  }
-
-  // Built-in animated visual for abstract words when no clear real-life
-  // photo/animation passes the Commons guards: a gradient-orb face whose
-  // expression (smile, tear, bow of thanks...) animates with CSS.
+  // Pick the scene from the word, its English gloss and its main
+  // definition, so Chinese words (via their CC-CEDICT gloss) and
+  // English words land in the same friendly categories.
   function animatedSceneKind(model, core) {
-    const hay = [core || '', (model && model.englishHint) || '', (model && model.primaryDef) || ''].join(' ').toLowerCase();
-    if (/\b(thank|gratitude|grateful)\b/.test(hay)) return 'thank';
-    if (/\b(sad|sorrow|regret|grief|cry|tears|unhappy|disappointed|sorry)\b/.test(hay)) return 'sad';
-    if (/\b(angry|anger|mad|furious|annoyed)\b/.test(hay)) return 'angry';
-    if (/\b(afraid|scared|fear|anxious|worried|nervous)\b/.test(hay)) return 'worried';
-    return 'happy';
+    const hay = [model && model.text || '', core || '', model && model.englishHint || '', model && model.primaryDef || ''].join(' ').toLowerCase();
+    const has = (re) => re.test(hay);
+    if (has(/\b(thank|thanks|gratitude|grateful|appreciate|gratefulness)\b|谢谢|感谢/) ) return 'thank';
+    if (has(/\b(hello|greet\w*|welcome|goodbye|good-bye|wave|waving)\b|打招呼|欢迎|再见/)) return 'greeting';
+    if (has(/\b(sad|sorrow|regret\w*|grief|unhappy|disappointed|sorry|melancholy|mourn\w*|sigh\w*)\b|难过|伤心|后悔|遗憾|抱歉|对不起/)) return 'sad';
+    if (has(/\b(angry|anger|mad|furious|annoyed|irritated|frustrated|frustration)\b|生气|愤怒/)) return 'angry';
+    if (has(/\b(afraid|scared|fear\w*|anxious\w*|worried|worry|nervous|panic\w*|terrified|frightened)\b|害怕|担心|紧张|焦虑|恐惧/)) return 'worried';
+    if (has(/\b(surpris\w*|amazed|astonish\w*|shocked|stunned)\b|惊讶|吃惊/)) return 'surprised';
+    if (has(/\b(love|adore\w*|affection\w*|romantic\w*|crush|beloved)\b|爱|喜欢|热爱/)) return 'love';
+    if (has(/\b(laugh\w*|laughter|funny|humou?r|giggle\w*|chuckle\w*|hilarious|joke)\b|笑|幽默|好笑|笑话/)) return 'laugh';
+    if (has(/\b(cat|kitten)\b|猫/)) return 'cat';
+    if (has(/\b(dog|puppy)\b|狗/)) return 'dog';
+    if (has(/\b(bird|duck|owl|eagle|pigeon|sparrow)\b|鸟|鸭子|猫头鹰/)) return 'bird';
+    if (has(/\b(excit\w*|thrilled|enthusiast\w*|eager\w*)\b|兴奋|期待/)) return 'excited';
+    if (has(/\b(proud|pride|trophy|winner|champion\w*|achievement)\b|自豪|骄傲|成就/)) return 'proud';
+    if (has(/\b(calm\w*|peace\w*|relax\w*|serene|tranquil\w*|gentle|soothe\w*)\b|平静|放松|安宁|温柔/)) return 'calm';
+    if (has(/\b(happy|happiness|joy|joyful|glad|cheerful\w*|delighted|pleased|content\w*|merry)\b|开心|快乐|高兴|幸福|愉快/)) return 'happy';
+    if (has(/\b(sleep\w*|sleepy|tired|yawn\w*|drowsy|nap\w*)\b|睡觉|困|累|打哈欠/)) return 'sleepy';
+    if (has(/\b(dream\w*)\b|梦/)) return 'sleepy';
+    if (has(/\b(thinking|thought|consider\w*|curious\w*|curiosity|confus\w*|mystery|puzzle|ponder\w*)\b|思考|好奇|疑惑|问题/)) return 'think';
+    if (has(/\b(idea|invent\w*|creative\w*|imagin\w*|brainstorm\w*)\b|主意|创意|想象|发明/)) return 'idea';
+    if (has(/\b(question\w*)\b|问题|提问/)) return 'think';
+    if (has(/\b(study\w*|learn\w*|read\w*|book|school|student|homework|exam\w*|education|lesson|knowledge|quiz)\b|学习|读书|书本|学校|学生|考试|作业/)) return 'study';
+    if (has(/\b(writ\w*|essay|composition|draw\w*|sketch\w*|poem\w*|diary|journal|story|stories)\b|写|作文|画画|故事|日记|诗歌/)) return 'write';
+    if (has(/\b(music\w*|sing\w*|song|dance|concert|guitar|piano|melody|rhythm|band)\b|音乐|唱歌|跳舞|歌曲|钢琴|吉他/)) return 'music';
+    if (has(/\b(run\w*|sport\w*|exercise\w*|race|swim\w*|football|soccer|basketball|athlet\w*|jog\w*|gym)\b|跑步|运动|游泳|足球|比赛|锻炼/)) return 'sport';
+    if (has(/\b(eat\w*|food|hungry|dinner|breakfast|lunch|tasty|delicious|cook\w*|meal)\b|吃|食物|饿|饭|好吃|做饭/)) return 'eat';
+    if (has(/\b(friend\w*|family|team|together|shar\w+|help\w*|group|partner\w*|classmate)\b|朋友|家人|团队|一起|帮助|分享|同学/)) return 'friends';
+    if (has(/\b(flower\w*|bloom\w*|rose|tulip|petal)\b|花朵|开花|玫瑰/)) return 'flower';
+    if (has(/\b(rain\w*|storm|umbrella|shower)\b|下雨|雨|雨伞|暴风雨/)) return 'rain';
+    if (has(/\b(sun\w*|sunny|summer|sunshine)\b|太阳|晴天|夏天|阳光/)) return 'sun';
+    if (has(/\b(snow\w*|winter|cold|freez\w*|frozen|ice|icy)\b|雪|冬天|寒冷|冰/)) return 'snow';
+    if (has(/\b(sea|ocean|wave|beach|river|lake)\b|大海|海浪|沙滩|河流|湖/)) return 'sea';
+    if (has(/\b(tree|plant\w*|garden\w*|grow\w*|leaf|leaves|nature|forest|seed|sprout)\b|树|植物|花园|生长|大自然|森林|叶子|种子/)) return 'plant';
+    if (has(/\b(clock|time|hour|minute\w*)\b|时钟|时间|小时|分钟/)) return 'time';
+    if (has(/\b(money|coin\w*|dollar\w*|price|cost|expensive|cheap)\b|钱|硬币|价格|贵/)) return 'money';
+    if (has(/\b(buy\w*|shop\w*|pay\w*|purchase\w*)\b|买|购物|付款/)) return 'money';
+    if (has(/\b(phone|computer|internet|online|digital|screen|video|website)\b|手机|电脑|网络|视频|屏幕/)) return 'tech';
+    if (has(/\b(game\w*|gaming|play\w*)\b|玩游戏|游戏/)) return 'tech';
+    if (has(/\b(house|home|room|building|door|window|kitchen|bedroom)\b|房子|家|房间|门|窗户/)) return 'home';
+    if (has(/\b(travel\w*|journey|trip|tour\w*|flight|plane|train|bus|car|boat)\b|旅行|旅程|飞机|火车|巴士|汽车|船/)) return 'travel';
+    if (has(/\b(hot|warmth|heat\w*)\b|炎热|温暖/)) return 'sun';
+    return 'word';
   }
 
-  function animatedSceneHtml(kind) {
-    const label = {
-      happy: 'Animated smiling face showing happiness',
-      sad: 'Animated sad face with a tear, showing sadness or regret',
-      thank: 'Animated face bowing in thanks',
-      angry: 'Animated angry face',
-      worried: 'Animated worried face',
-    }[kind] || 'Animated face showing the feeling';
-    const mouth = (kind === 'sad' || kind === 'worried')
-      ? '<path d="M46 80q14-11 28 0" stroke="#1B1233" stroke-width="5" fill="none" stroke-linecap="round"/>'
-      : (kind === 'angry'
-        ? '<path d="M48 78h24" stroke="#1B1233" stroke-width="5" stroke-linecap="round"/>'
-        : '<path d="M45 72q15 13 30 0" stroke="#1B1233" stroke-width="5" fill="none" stroke-linecap="round"/>');
+  function animatedSceneHtml(kind, word) {
+    const label = SCENE_LABELS[kind] || SCENE_LABELS.word;
+    const dark = '#1B1233';
+    // Default word card: the word's first letter/character on the orb,
+    // so an uncategorised word never gets a misleading picture.
+    if (kind === 'word') {
+      const chars = [...cleanText(word || '?')];
+      const letter = (chars.find((c) => /[A-Za-z0-9]/.test(c)) || chars[0] || '?').toUpperCase();
+      return `<div class="anim-scene" role="img" aria-label="${esc(label)}">
+        <svg viewBox="0 0 120 120" class="anim-bob" aria-hidden="true">
+          <defs><linearGradient id="sceneGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7CFF"/><stop offset=".55" stop-color="#FF7A59"/><stop offset="1" stop-color="#F5C451"/></linearGradient></defs>
+          ${sparkleProp(24, 30, 1, '#F5C451')}
+          ${heartProp(98, 28, 0.9, '#FF7A59', 'anim-heart')}
+          <circle cx="60" cy="62" r="42" fill="url(#sceneGrad)"/><circle cx="60" cy="62" r="42" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
+          <text x="60" y="72" text-anchor="middle" font-size="42" font-weight="600" fill="${dark}" style="font-family:var(--font-display)">${esc(letter)}</text>
+          <path d="M50 88q10 8 20 0" stroke="${dark}" stroke-width="4" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>`;
+    }
+
+    const closed = kind === 'calm' || kind === 'sleepy';
+    const happyArcs = kind === 'laugh' || kind === 'excited';
+    const lookSide = kind === 'think';
+    const eyes = closed
+      ? `<path d="M40 58q6 5 12 0M68 58q6 5 12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
+      : happyArcs
+        ? `<path d="M40 60q6-7 12 0M68 60q6-7 12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
+        : `<g class="anim-eyes"><circle cx="${lookSide ? 49 : 46}" cy="58" r="4.5" fill="${dark}"/><circle cx="${lookSide ? 77 : 74}" cy="58" r="4.5" fill="${dark}"/></g>`;
     const brows = kind === 'angry'
-      ? '<path d="M34 44l14 6M86 44l-14 6" stroke="#1B1233" stroke-width="5" stroke-linecap="round"/>'
+      ? `<path d="M36 46l14 6M84 46l-14 6" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>`
+      : (kind === 'worried' || kind === 'sad')
+        ? `<path d="M38 47q8-6 14-2M82 47q-8-6-14-2" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
+        : kind === 'surprised'
+          ? `<path d="M40 46q6-4 12 0M68 46q6-4 12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
+          : '';
+    const mouths = {
+      sad: `<path d="M48 82q12-9 24 0" stroke="${dark}" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+      worried: `<path d="M48 80q6-5 12 0t12 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`,
+      angry: `<path d="M50 80h20" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>`,
+      surprised: `<circle cx="60" cy="81" r="5.5" fill="${dark}"/>`,
+      laugh: `<path d="M44 72h32q-3 15-16 15t-16-15Z" fill="${dark}"/><ellipse cx="60" cy="82" rx="7" ry="3.5" fill="#FF8FA3"/>`,
+      excited: `<path d="M46 74q14 13 28 0q-3 12-14 12t-14-12Z" fill="${dark}"/><ellipse cx="60" cy="82" rx="6" ry="3" fill="#FF8FA3"/>`,
+      calm: `<path d="M52 78q8 6 16 0" stroke="${dark}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`,
+      sleepy: `<circle cx="60" cy="80" r="4" fill="none" stroke="${dark}" stroke-width="4"/>`,
+      think: `<path d="M52 81h16" stroke="${dark}" stroke-width="4.5" stroke-linecap="round"/>`,
+      cat: `<path d="M60 75v4M48 75q6 6 12 2M72 75q-6 6-12 2" stroke="${dark}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+      dog: `<path d="M46 74q14 12 28 0" stroke="${dark}" stroke-width="5" fill="none" stroke-linecap="round"/><ellipse cx="60" cy="83" rx="6" ry="4.5" fill="#FF8FA3"/>`,
+      bird: `<path d="M54 76h12l-6 8Z" fill="#F5C451" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/>`,
+    };
+    const mouth = mouths[kind] || `<path d="M46 75q14 12 28 0" stroke="${dark}" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+    const blush = ['happy', 'excited', 'laugh', 'love', 'thank', 'proud'].includes(kind)
+      ? `<ellipse cx="34" cy="70" rx="7" ry="4.5" fill="#FF8FA3" opacity=".65"/><ellipse cx="86" cy="70" rx="7" ry="4.5" fill="#FF8FA3" opacity=".65"/>`
       : '';
     const tear = (kind === 'sad' || kind === 'worried')
-      ? '<path class="anim-tear" d="M38 62c3 5 5 8 5 11a5 5 0 1 1-10 0c0-3 2-6 5-11Z" fill="#7DD3FC"/>'
+      ? `<path class="anim-tear" d="M38 62c3 5 5 8 5 11a5 5 0 1 1-10 0c0-3 2-6 5-11Z" fill="#7DD3FC"/>`
       : '';
-    const heart = (kind === 'happy' || kind === 'thank')
-      ? '<path class="anim-heart" d="M96 22c2 4 7 4 7 9 0 4-4 6-7 9-3-3-7-5-7-9 0-5 5-5 7-9Z" fill="#FF7A59"/>'
+    const sweat = (kind === 'sport')
+      ? `<path class="anim-tear" d="M96 34c3 5 5 8 5 11a5 5 0 1 1-10 0c0-3 2-6 5-11Z" fill="#7DD3FC"/>`
       : '';
-    const hands = kind === 'thank'
-      ? '<g class="anim-nod"><ellipse cx="52" cy="100" rx="7" ry="12" fill="#FFD9A8" transform="rotate(18 52 100)"/><ellipse cx="68" cy="100" rx="7" ry="12" fill="#FFD9A8" transform="rotate(-18 68 100)"/></g>'
-      : '';
-    const nodOpen = kind === 'thank' ? '<g class="anim-nod">' : '';
-    const nodClose = kind === 'thank' ? '</g>' : '';
+
+    let before = '';
+    let after = '';
+    const heart1 = heartProp(99, 26, 1, '#FF7A59', 'anim-heart');
+    switch (kind) {
+      case 'happy': case 'proud':
+        after += kind === 'proud'
+          ? `${sparkleProp(24, 26, 1.1, '#F5C451')}${sparkleProp(100, 44, 0.8, '#FF7A59')}<path d="M60 94l4 8 9 1-6.5 6 1.5 9-8-4.5L52 118l1.5-9L47 103l9-1Z" fill="#F5C451" stroke="${dark}" stroke-width="2" stroke-linejoin="round" transform="translate(0 -8)"/>`
+          : heart1;
+        break;
+      case 'excited':
+        after += `${sparkleProp(22, 28, 1.2, '#F5C451')}${sparkleProp(101, 38, 0.9, '#8B7CFF')}${heartProp(20, 52, 0.7, '#FF7A59', 'anim-heart')}`;
+        break;
+      case 'love':
+        after += `${heartProp(26, 28, 1.15, '#FF6B81', 'anim-heart')}${heartProp(98, 24, 0.95, '#FF7A59', 'anim-heart')}${heartProp(104, 54, 0.65, '#FF8FA3', 'anim-heart')}`;
+        break;
+      case 'laugh':
+        after += `${sparkleProp(22, 30, 0.9, '#F5C451')}${sparkleProp(101, 30, 0.9, '#8B7CFF')}`;
+        break;
+      case 'thank':
+        after += `<g class="anim-nod"><ellipse cx="52" cy="101" rx="7" ry="12" fill="#FFD9A8" transform="rotate(18 52 101)"/><ellipse cx="68" cy="101" rx="7" ry="12" fill="#FFD9A8" transform="rotate(-18 68 101)"/></g>${heartProp(100, 26, 0.9, '#FF7A59', 'anim-heart')}`;
+        break;
+      case 'greeting':
+        after += `<g class="anim-wave"><ellipse cx="103" cy="56" rx="7" ry="12" fill="#FFD9A8" transform="rotate(24 103 56)"/></g>${sparkleProp(20, 30, 0.9, '#F5C451')}`;
+        break;
+      case 'think':
+        after += `<text x="97" y="36" font-size="26" font-weight="700" fill="#F5C451" stroke="${dark}" stroke-width="1" class="anim-floaty" style="font-family:var(--font-display)">?</text><circle cx="88" cy="46" r="2.4" fill="${dark}"/><circle cx="82" cy="53" r="1.8" fill="${dark}"/>`;
+        break;
+      case 'idea':
+        after += `<g class="anim-floaty"><circle cx="99" cy="25" r="9" fill="#FFE29A" stroke="${dark}" stroke-width="2.5"/><path d="M95 33h8l-1.2 5h-5.6Z" fill="${dark}"/>${sparkleProp(84, 14, 0.8, '#F5C451')}${sparkleProp(112, 38, 0.7, '#FF7A59')}</g>`;
+        break;
+      case 'sleepy':
+        after += `<g class="anim-floaty" style="font-family:var(--font-display)" font-weight="700" fill="#8B7CFF"><text x="90" y="34" font-size="13">Z</text><text x="99" y="23" font-size="17">Z</text><text x="109" y="9" font-size="21">Z</text></g>`;
+        break;
+      case 'study':
+        after += `<path d="M34 104q13-7 26-2v13q-13-5-26 2Z" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M86 104q-13-7-26-2v13q13-5 26 2Z" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M60 102v13" stroke="${dark}" stroke-width="2.5"/><path d="M40 107h14M40 112h14M66 107h14M66 112h14" stroke="#B3A6D4" stroke-width="2.4" stroke-linecap="round"/>`;
+        break;
+      case 'write':
+        after += `<g transform="rotate(38 100 84)"><rect x="95" y="66" width="10" height="30" rx="3" fill="#F5C451" stroke="${dark}" stroke-width="2.5"/><path d="M95 96h10l-5 9Z" fill="#FFD9A8" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M98.6 101.5h2.8" stroke="${dark}" stroke-width="2.4" stroke-linecap="round"/></g><path d="M18 108h30M24 116h22" stroke="#B3A6D4" stroke-width="3" stroke-linecap="round"/>`;
+        break;
+      case 'music':
+        after += `<g class="anim-floaty"><path d="M22 40v14" stroke="${dark}" stroke-width="3"/><ellipse cx="18" cy="56" rx="6" ry="4.5" fill="#FF7A59" transform="rotate(-20 18 56)"/><path d="M22 40l13-4v13" stroke="${dark}" stroke-width="3" fill="none"/><ellipse cx="31" cy="51" rx="6" ry="4.5" fill="#8B7CFF" transform="rotate(-20 31 51)"/></g>${sparkleProp(102, 30, 0.9, '#F5C451')}`;
+        break;
+      case 'sport':
+        after += `<path d="M24 62h-8M28 74H16M24 86h-8" stroke="#8B7CFF" stroke-width="4" stroke-linecap="round"/>`;
+        break;
+      case 'eat':
+        after += `<g class="anim-floaty"><path d="M30 104h60q-4 13-30 13t-30-13Z" fill="#7DD3FC" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M30 104h60" stroke="${dark}" stroke-width="3" stroke-linecap="round"/><path d="M48 96q4-6 0-11M60 96q4-6 0-11M72 96q4-6 0-11" stroke="#B3A6D4" stroke-width="3" fill="none" stroke-linecap="round"/></g>`;
+        break;
+      case 'friends':
+        before += `<circle cx="16" cy="76" r="13" fill="#8B7CFF"/><circle cx="12.5" cy="74" r="1.8" fill="${dark}"/><circle cx="19.5" cy="74" r="1.8" fill="${dark}"/><path d="M12 81q4 3.5 8 0" stroke="${dark}" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="104" cy="76" r="13" fill="#F5C451"/><circle cx="100.5" cy="74" r="1.8" fill="${dark}"/><circle cx="107.5" cy="74" r="1.8" fill="${dark}"/><path d="M100 81q4 3.5 8 0" stroke="${dark}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+        break;
+      case 'rain':
+        before += `<g transform="translate(60 18)"><ellipse cx="-18" cy="4" rx="17" ry="10" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/><ellipse cx="2" cy="-3" rx="19" ry="12" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/><ellipse cx="20" cy="4" rx="15" ry="9" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/></g>`;
+        after += `<g stroke="#7DD3FC" stroke-width="3.5" stroke-linecap="round"><path class="anim-drip" d="M38 34v7"/><path class="anim-drip" style="animation-delay:.45s" d="M60 36v7"/><path class="anim-drip" style="animation-delay:.9s" d="M82 34v7"/></g>`;
+        break;
+      case 'sun':
+        before += `<g class="anim-spin-slow" stroke="#F5C451" stroke-width="4.5" stroke-linecap="round"><path d="M60 6v9M60 105v9M6 60h9M105 60h9M22 22l6 6M92 92l6 6M98 22l-6 6M28 92l6-6"/></g>${sparkleProp(104, 20, 1, '#FF7A59')}`;
+        break;
+      case 'snow':
+        before += `<g stroke="#BFE3FF" stroke-width="2.4" stroke-linecap="round"><path d="M16 22v12M10 28h12M12 24l8 8M20 24l-8 8"/><path d="M104 16v12M98 22h12M100 18l8 8M108 18l-8 8"/></g>`;
+        after += `<rect x="36" y="96" width="48" height="11" rx="5.5" fill="#FF6B81" stroke="${dark}" stroke-width="2.5"/><path d="M44 96v11M76 96v11" stroke="#FFF" stroke-width="3"/>`;
+        break;
+      case 'plant':
+        before += `<g class="anim-sway"><path d="M60 4v16" stroke="#2FA36B" stroke-width="4" stroke-linecap="round"/><path d="M60 12q-13-2-17-11 12-1 17 11Z" fill="#7ED491" stroke="#2FA36B" stroke-width="2"/><path d="M60 8q13-2 17-11-12-1-17 11Z" fill="#7ED491" stroke="#2FA36B" stroke-width="2"/></g>`;
+        break;
+      case 'flower':
+        after += `<g transform="translate(100 26)"><circle cx="0" cy="-8" r="6" fill="#FF8FA3"/><circle cx="8" cy="-3" r="6" fill="#FF8FA3"/><circle cx="5" cy="6" r="6" fill="#FF8FA3"/><circle cx="-5" cy="6" r="6" fill="#FF8FA3"/><circle cx="-8" cy="-3" r="6" fill="#FF8FA3"/><circle r="5" fill="#F5C451" stroke="${dark}" stroke-width="2"/></g>`;
+        break;
+      case 'sea':
+        after += `<path d="M8 108q13-12 26 0t26 0 26 0 26 0" stroke="#38BDF8" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M22 118q11-9 22 0t22 0 22 0 22 0" stroke="#8B7CFF" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+        break;
+      case 'time':
+        after += `<g transform="translate(100 26)"><circle r="12" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5"/><path d="M0 0V-8M0 0l6 3" stroke="${dark}" stroke-width="2.6" stroke-linecap="round"/></g>`;
+        break;
+      case 'money':
+        after += `<g class="anim-floaty"><circle cx="100" cy="26" r="12" fill="#F5C451" stroke="${dark}" stroke-width="2.5"/><path d="M100 19l2.2 4.6 5 .7-3.6 3.5.8 5-4.4-2.4-4.4 2.4.8-5-3.6-3.5 5-.7Z" fill="#FFF6E9"/></g>`;
+        break;
+      case 'tech':
+        after += `<g transform="rotate(10 102 66)"><rect x="94" y="48" width="17" height="32" rx="4" fill="#1B1233"/><rect x="97" y="52" width="11" height="22" rx="2" fill="#BFE3FF"/><circle cx="102.5" cy="77" r="1.8" fill="#BFE3FF"/></g>${sparkleProp(88, 34, 0.9, '#F5C451')}`;
+        break;
+      case 'home':
+        before += `<g transform="translate(14 16)"><path d="M0 14L14 2l14 12" fill="none" stroke="#FF7A59" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="5" y="13" width="18" height="13" fill="#FFF6E9" stroke="${dark}" stroke-width="2.5"/><rect x="11" y="19" width="6" height="7" fill="#FF7A59"/></g>`;
+        break;
+      case 'travel':
+        after += `<g transform="translate(60 108)"><rect x="-26" y="-11" width="52" height="15" rx="6" fill="#FF7A59" stroke="${dark}" stroke-width="2.5"/><rect x="-17" y="-19" width="26" height="11" rx="5" fill="#BFE3FF" stroke="${dark}" stroke-width="2.5"/><circle cx="-15" cy="6" r="6" fill="${dark}"/><circle cx="15" cy="6" r="6" fill="${dark}"/></g>`;
+        break;
+      case 'cat':
+        before += `<path d="M28 34L24 14l18 9Z" fill="#FF7A59" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M92 34l4-20-18 9Z" fill="#FF7A59" stroke="${dark}" stroke-width="2.5" stroke-linejoin="round"/><path d="M14 66H2M16 74H5M106 66h12M104 74h11" stroke="${dark}" stroke-width="2.4" stroke-linecap="round"/>`;
+        break;
+      case 'dog':
+        before += `<ellipse cx="20" cy="52" rx="8" ry="17" fill="#B07D4F" stroke="${dark}" stroke-width="2.5" transform="rotate(14 20 52)"/><ellipse cx="100" cy="52" rx="8" ry="17" fill="#B07D4F" stroke="${dark}" stroke-width="2.5" transform="rotate(-14 100 52)"/>`;
+        break;
+      case 'bird':
+        before += `<path d="M54 20q3-8 9-8M63 12q6 0 8 7" stroke="#38BDF8" stroke-width="3.5" fill="none" stroke-linecap="round"/>`;
+        break;
+      default:
+        break;
+    }
+    if (kind === 'sport') {
+      after += `<path d="M25 48q35-14 70 0l-3 9q-32-12-64 0Z" fill="#FF6B81" stroke="${dark}" stroke-width="2"/>`;
+    }
+    const wrapOpen = kind === 'thank' ? '<g class="anim-nod">' : '';
+    const wrapClose = kind === 'thank' ? '</g>' : '';
     return `<div class="anim-scene" role="img" aria-label="${esc(label)}">
       <svg viewBox="0 0 120 120" class="anim-bob" aria-hidden="true">
         <defs><linearGradient id="sceneGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7CFF"/><stop offset=".55" stop-color="#FF7A59"/><stop offset="1" stop-color="#F5C451"/></linearGradient></defs>
-        ${heart}
-        ${nodOpen}<circle cx="60" cy="62" r="42" fill="url(#sceneGrad)"/><circle cx="60" cy="62" r="42" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>${brows}<g class="anim-eyes"><circle cx="46" cy="56" r="4.5" fill="#1B1233"/><circle cx="74" cy="56" r="4.5" fill="#1B1233"/></g>${tear}${mouth}${nodClose}
-        ${hands}
+        ${before}
+        ${wrapOpen}<circle cx="60" cy="62" r="42" fill="url(#sceneGrad)"/><circle cx="60" cy="62" r="42" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>${brows}${eyes}${blush}${tear}${mouth}${wrapClose}
+        ${sweat}
+        ${after}
       </svg>
     </div>`;
   }
@@ -1236,7 +1232,7 @@
   function renderPictureCard(pic, word) {
     const card = $('#pictureCard');
     if (!card) return;
-    if (!pic || (!pic.url && !pic.sceneKind)) {
+    if (!pic || !pic.sceneKind) {
       const grid = card.parentElement;
       card.remove();
       if (grid && grid.classList.contains('result-grid')) grid.classList.remove('has-picture');
@@ -1244,11 +1240,8 @@
     }
     const body = card.querySelector('.picture-body');
     if (!body) return;
-    const visual = pic.sceneKind
-      ? animatedSceneHtml(pic.sceneKind)
-      : `<img class="picture-img" src="${esc(pic.url)}" alt="${esc(pic.alt || `Picture for ${word}`)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
     body.innerHTML = `<figure class="picture-figure">
-        ${visual}
+        ${animatedSceneHtml(pic.sceneKind, word)}
         <figcaption class="picture-cap">
           ${pic.title ? `<span class="picture-title">${esc(pic.title)}</span>` : ''}
           <span class="picture-credit">${pic.creditHtml}</span>
@@ -1256,63 +1249,24 @@
       </figure>`;
   }
 
-  // The picture loads after the result is shown. Wikipedia comes first, Wikimedia Commons after it.
-  async function loadPicture(model, req) {
+  // The visual is built into the app (animated SVG), so it renders
+  // instantly with the result — no photo search, no external images.
+  function loadPicture(model, req) {
     if (!model || model.kind !== 'word') return;
+    if (req !== state.requestId) return;
     const word = model.text;
     const zh = model.lang === 'zh';
-    // For English inflected forms (ran -> run), search pictures with the base word.
-    const pictureQuery = zh ? word : (cleanText(model.englishHint || '') || word);
-    try {
-      const abstract = isAbstractPicture(model);
-      const nounLike = /^(noun|名)/i.test(model.pos || '');
-      let core = '';
-      const queries = [];
-      if (zh) {
-        // Use the offline CC-CEDICT English gloss, so no online translation is needed.
-        const en = cleanText(model.englishHint || '').replace(/[.!?;。！？]+$/, '');
-        if (en && /[A-Za-z]/.test(en)) {
-          core = en.replace(/^to feel\s+/i, '').replace(/^to be\s+/i, '').replace(/^to\s+/i, '').replace(/^(a|an|the)\s+/i, '').split(/[;,(]/)[0].trim();
-          if (!abstract) queries.push(en);
-        }
-      } else {
-        core = cleanText(pictureQuery);
-      }
-      if (abstract && core) queries.push(...abstractActionQueries(core));
-      queries.push(pictureQuery);
-      const mustWords = [core, pictureQuery, word];
-      const tryCommons = async () => {
-        for (const q of queries) {
-          if (req !== state.requestId) return null;
-          let f = null;
-          try { f = await commonsPicture(q, word, { abstract, mustWords }); } catch (_) { f = null; }
-          if (f) return f;
-        }
-        return null;
-      };
-      let found = null;
-      // Abstract/emotion words: real-life action photos first (a painting of
-      // a sad woman does not teach "regret"); Wikipedia lead is the fallback.
-      // Concrete words: Wikipedia lead first, Commons after it, as before.
-      if (abstract) {
-        found = await tryCommons();
-        if (req !== state.requestId) return;
-      }
-      if (!found) {
-        try { found = await wikiLeadPicture(pictureQuery, model.lang, abstract); } catch (_) { found = null; }
-        if (req !== state.requestId) return;
-      }
-      if (!found && !abstract && (zh || nounLike || !model.pos)) {
-        found = await tryCommons();
-        if (req !== state.requestId) return;
-      }
-      if (!found && abstract) {
-        found = { sceneKind: animatedSceneKind(model, core), title: word, creditHtml: 'Animated visual · WordLens' };
-      }
-      renderPictureCard(found, word);
-    } catch (_) {
-      if (req === state.requestId) renderPictureCard(null, word);
-    }
+    let core = cleanText(zh ? (model.englishHint || '') : (model.englishHint || word));
+    core = core
+      .replace(/^to feel\s+/i, '')
+      .replace(/^to be\s+/i, '')
+      .replace(/^to\s+/i, '')
+      .replace(/^(a|an|the)\s+/i, '')
+      .split(/[;,(。！？]/)[0].trim() || word;
+    renderPictureCard(
+      { sceneKind: animatedSceneKind(model, core), title: word, creditHtml: 'Animated visual · WordLens' },
+      word,
+    );
   }
 
   function renderSamplesBody(samples, lang, word) {
@@ -1323,13 +1277,12 @@
       return;
     }
     const zh = lang === 'zh';
-    const hasTrans = samples.some((s) => s.translation);
     body.innerHTML = `<ol class="samples">${samples.map((s) => `<li class="sample">
-        <p class="sample-text${zh ? ' zh' : ''}" lang="${zh ? 'zh-Hans' : 'en'}">${highlightWord(s.text, word)}</p>
+        <p class="sample-text${zh ? ' zh' : ''}" lang="${zh ? 'en' : 'zh-Hans'}">${highlightWord(s.text, word)}</p>
         ${s.translation ? `<p class="sample-trans${zh ? '' : ' zh'}" lang="${zh ? 'en' : 'zh-Hans'}">${esc(s.translation)}</p>` : ''}
+        <p class="sample-context">${esc(sampleContext(s.text, lang))}</p>
         ${canListen ? `<button type="button" class="sample-listen" data-speak="${esc(s.text)}" data-lang="${lang}" aria-label="Listen to ${esc(s.text)}">${SPEAKER_SVG}<span>Hear it</span></button>` : ''}
-      </li>`).join('')}</ol>
-      <p class="fine">Standard examples showing natural, everyday usage. Use Hear it to listen.${hasTrans ? ' Translations are machine made.' : ''} Examples from <a href="https://tatoeba.org" target="_blank" rel="noopener">Tatoeba</a> (CC BY 2.0 FR).</p>`;
+      </li>`).join('')}</ol>`;
   }
 
   // Standard example sentences: complete, natural sentences in wide
@@ -1355,9 +1308,11 @@
   function scoreEnglishSentence(text, target, dict) {
     const t = cleanText(text);
     const words = sentenceWords(t);
-    if (words.length < 4 || words.length > 25) return null;
+    if (words.length < 5 || words.length > 35) return null;
     if (!/[.!?]["'”’)]*$/.test(t)) return null;
     if (/\d|https?:|www\./i.test(t)) return null;
+    // Dialogue fragments and list-like sentences model poor composition.
+    if (/["“”]/.test(t) || (t.match(/,/g) || []).length > 3) return null;
     const toks = t.split(/\s+/).filter(Boolean);
     let proper = 0;
     for (let i = 1; i < toks.length; i++) {
@@ -1378,14 +1333,16 @@
     }
     if (dict && words.length && unknown / words.length > 0.35) return null;
     const avgLen = words.reduce((a, w) => a + w.length, 0) / Math.max(1, words.length);
-    return oxford * 3 + known * 2 - unknown * 8 - Math.abs(words.length - 10) * 1.2 - Math.max(0, avgLen - 5.2) * 6 - proper * 4;
+    return oxford * 3 + known * 2 - unknown * 8 - Math.abs(words.length - 16) * 1.2 - Math.max(0, avgLen - 5.6) * 6 - proper * 4;
   }
 
   function scoreChineseSentence(text, target, dict) {
     const t = cleanText(text);
     const chars = [...t].filter((c) => /[\u3400-\u9FFF]/.test(c));
-    if (chars.length < 5 || chars.length > 40) return null;
+    if (chars.length < 8 || chars.length > 55) return null;
     if (!/[。！？…]["'”’」』)]*$/.test(t)) return null;
+    // Dialogue snippets and price/number lines model poor composition.
+    if (/["“”「」『』]|\d|[$%％]/.test(t)) return null;
     let rare = 0;
     if (dict) {
       for (const ch of chars) {
@@ -1393,11 +1350,56 @@
       }
       if (rare > 2) return null;
     }
-    return 20 - Math.abs(chars.length - 12) - rare * 8;
+    return 30 - Math.abs(chars.length - 22) - rare * 8;
   }
 
   function scoreSampleSentence(text, lang, word, dict) {
     return lang === 'zh' ? scoreChineseSentence(text, word, dict) : scoreEnglishSentence(text, word, dict);
+  }
+
+  // Short situation note for each example, derived only from cues that
+  // are actually in the sentence (question/exclamation/formal wording/
+  // reason connectors/first person). It elaborates where the sentence
+  // fits — conversation, a comprehension passage, or composition —
+  // without inventing a translation or a new example.
+  function sampleContext(text, lang) {
+    const t = cleanText(text);
+    if (!t) return '';
+    if (lang === 'zh') {
+      if (/？["'”’」』)]*$/.test(t)) return 'Situation: asking a question — a pattern for interviews, discussions and reflective writing.';
+      if (/！["'”’」』)]*$/.test(t)) return 'Situation: a strong feeling in the moment — expressive dialogue, or emphasis in writing.';
+      if (/您|请|麻烦|多谢/.test(t)) return 'Situation: polite or formal wording — useful when speaking or writing to someone you respect.';
+      if (/因为|由于|所以|如果|虽然|尽管|为了/.test(t)) return 'Situation: explaining a reason or condition — this pattern adds depth to composition sentences.';
+      if (/^(我|我们|咱们)/.test(t)) return 'Situation: speaking about your own thoughts or feelings — common in personal recounts and essays.';
+      return 'Situation: describing people or events — the kind of sentence used in stories, reports and comprehension passages.';
+    }
+    if (/\?["'”’)]*$/.test(t)) return 'Situation: asking a question — a pattern for interviews, discussions and reflective writing.';
+    if (/!["'”’)]*$/.test(t)) return 'Situation: a strong feeling in the moment — expressive dialogue, or emphasis in writing.';
+    if (/\b(inform|announce|apologise|apologize|sincerely|please)('|s|\b)|regret to (inform|say|announce)/i.test(t)) return 'Situation: polite or formal wording — useful in announcements, letters and formal emails.';
+    if (/\b(because|since|although|though|if|when|while|so that)\b/i.test(t)) return 'Situation: explaining a reason or condition — this pattern adds depth to composition sentences.';
+    if (/^(I|We|My|Our)\b/.test(t)) return 'Situation: speaking about your own thoughts or feelings — common in personal recounts and essays.';
+    return 'Situation: describing people or events — the kind of sentence used in stories, reports and comprehension passages.';
+  }
+
+  // Token set used only to spot near-duplicate examples, so the four
+  // shown sentences cover different situations instead of repeating
+  // one frame ("I regret X" four times).
+  function sampleTokens(text, lang) {
+    const t = cleanText(text).toLowerCase();
+    if (lang === 'zh') {
+      const chars = [...t].filter((c) => /[\u3400-\u9FFF]/.test(c));
+      const grams = new Set();
+      for (let i = 0; i + 1 < chars.length; i++) grams.add(chars[i] + chars[i + 1]);
+      return grams;
+    }
+    return new Set(sentenceWords(t));
+  }
+
+  function tokenOverlap(a, b) {
+    if (!a.size || !b.size) return 0;
+    let shared = 0;
+    for (const tok of a) if (b.has(tok)) shared += 1;
+    return shared / Math.min(a.size, b.size);
   }
 
   // Sample sentences load after the result is shown, so the dictionary never waits for them.
@@ -1421,7 +1423,7 @@
       const dictExampleCount = pool.length;
       try {
         const url = 'https://api.tatoeba.org/unstable/sentences?lang=' + (zh ? 'cmn' : 'eng') +
-          '&q=' + encodeURIComponent(word) + '&sort=relevance&limit=50';
+          '&q=' + encodeURIComponent(word) + '&sort=relevance&limit=200';
         const res = await fetchJSON(url, 8000);
         const list = res && res.data && Array.isArray(res.data.data) ? res.data.data : [];
         for (const row of list) {
@@ -1429,9 +1431,9 @@
           if (!raw) continue;
           const text = zh ? toSimplified(raw) : raw;
           if (zh) {
-            if (!text.includes(word) || text.length < 3 || text.length > 70) continue;
+            if (!text.includes(word) || text.length < 3 || text.length > 90) continue;
           } else {
-            if (text.length < 6 || text.length > 140) continue;
+            if (text.length < 6 || text.length > 240) continue;
             const reWord = new RegExp('(^|[^A-Za-z])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:s|es|d|ed|ing|ful)?([^A-Za-z]|$)', 'i');
             if (!reWord.test(text)) continue;
           }
@@ -1442,18 +1444,41 @@
       let dict = null;
       try { dict = zh ? await loadZhDict() : await loadEnDict(); } catch (_) { dict = null; }
       if (req !== state.requestId) return;
-      const scored = pool
-        .map((text, idx) => {
-          const base = scoreSampleSentence(text, lang, word, dict);
-          return { text, idx, score: base === null ? null : base + (idx < dictExampleCount ? 6 : 0) };
-        })
+      const entries = pool.map((text, idx) => {
+        const base = scoreSampleSentence(text, lang, word, dict);
+        return {
+          text, idx,
+          score: base === null ? null : base + (idx < dictExampleCount ? 6 : 0),
+          tokens: sampleTokens(text, lang),
+        };
+      });
+      const ranked = entries
         .filter((s) => s.score !== null)
         .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
-      // If ranking filtered everything out (rare words), fall back to
-      // the first complete sentences in relevance order.
-      const picked = scored.length
-        ? scored.slice(0, 4).map((s) => s.text)
-        : pool.filter((text) => isCompleteSample(text, lang)).slice(0, 4);
+      // If ranking found fewer than four fuller sentences (small
+      // corpora such as "regret"), top up with the remaining complete
+      // sentences in relevance order rather than showing fewer examples.
+      if (ranked.length < 4) {
+        const rankedIdx = new Set(ranked.map((s) => s.idx));
+        for (const e of entries) {
+          if (ranked.length >= 4) break;
+          if (!rankedIdx.has(e.idx) && isCompleteSample(e.text, lang)) ranked.push(e);
+        }
+      }
+      // Greedy diversity pass: skip near-duplicates of an already-picked
+      // sentence so the four examples show different angles/situations;
+      // a second pass fills any remaining slots in score order.
+      const pickedEntries = [];
+      for (const maxOverlap of [0.55, 1.01]) {
+        for (const e of ranked) {
+          if (pickedEntries.length >= 4) break;
+          if (pickedEntries.includes(e)) continue;
+          if (pickedEntries.some((p) => tokenOverlap(p.tokens, e.tokens) > maxOverlap)) continue;
+          pickedEntries.push(e);
+        }
+        if (pickedEntries.length >= 4) break;
+      }
+      const picked = pickedEntries.map((s) => s.text);
       const samples = picked.map((text) => ({ text, translation: null }));
       // Examples load without translations (offline dictionaries carry none).
       state.samples = { model, samples, lang, word, zh };
@@ -1499,9 +1524,9 @@
         nodes.push({
           tone: 'teal',
           label: esc(m.plainTitle || 'In simple words'),
-          html: `<p class="plain-main ${zh ? 'zh' : ''}" lang="${zh ? 'zh-Hans' : 'en'}">${esc(m.plainMain)}</p>
-            ${extra}
-            <p class="fine">${esc(m.plainNote || 'Built from the dictionary definition with simple wording rules. It is not an official entry.')}</p>`,
+          html: `<p class="plain-main ${zh ? 'zh' : ''}" lang="${zh ? 'en' : 'zh-Hans'}">${esc(m.plainMain)}</p>
+            ${extra}${m.plainNote ? `
+            <p class="fine">${esc(m.plainNote)}</p>` : ''}`,
         });
       }
 
