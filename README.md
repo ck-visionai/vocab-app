@@ -115,7 +115,7 @@ You can deep-link a lookup: `http://localhost:8000/?q=serendipity`. The address 
 
 ## Install on a phone (PWA)
 
-WordLens is an installable Progressive Web App. On Android Chrome, open the live site and tap install (bottom prompt, the in-app Install banner, or ⋮ menu → Install app / Add to Home screen); on iPhone Safari the in-app banner points to Share → Add to Home Screen. The service worker (`sw.js`) caches the app shell on install and each dictionary file after its first online use, so lookups keep working fully offline afterwards. Saved words stay in that browser profile's storage — use Saved → Print / Download to back them up. The build stamps `CACHE_VERSION` in the deployed `sw.js` from a hash of the shell files, so deploys never need a manual cache bump.
+WordLens is an installable Progressive Web App. On Android Chrome, open the live site and tap install (bottom prompt, the in-app Install banner, or ⋮ menu → Install app / Add to Home screen); on iPhone Safari the in-app banner points to Share → Add to Home Screen. The service worker (`sw.js`) caches the app shell on install and each dictionary file after its first online use, so lookups keep working fully offline afterwards. Saved words stay in that browser profile's storage — use Saved → Print / Download to back them up. The build stamps `CACHE_VERSION` in the deployed `sw.js` from a hash of the shell files and dictionary data, so deploys never need a manual cache bump.
 
 ### Optional: Play Store app (Trusted Web Activity)
 
@@ -132,7 +132,7 @@ The app is static files: `dist/` (built by `npm run build`). Any static host wor
 
 - **Cloudflare Pages:** `npm run deploy` builds `dist/` and uploads it to the Pages project `wordlens` (`wrangler pages deploy dist --project-name wordlens --branch main --commit-dirty=true`). `_headers` is applied automatically.
 - **Netlify / Vercel / GitHub Pages:** upload the contents of `dist/`. Netlify reads `_headers`; the page also has a CSP meta tag.
-- `npm run build` copies `index.html`, `404.html`, `styles.css`, `app.js`, `favicon.svg`, `_headers`, `manifest.webmanifest`, `sw.js` (with its `CACHE_VERSION` stamped from a hash of the shell files), `vendor/` (segmenter + character map), `icons/`, `.well-known/` (Android asset links), and `public/data/` → `dist/data/`. `server.mjs`, `package.json`, `scripts/`, and raw `scripts/data/` are not uploaded.
+- `npm run build` copies `index.html`, `404.html`, `styles.css`, `app.js`, `favicon.svg`, `_headers`, `manifest.webmanifest`, `sw.js` (with its `CACHE_VERSION` stamped from a hash of the shell files and dictionary data), `vendor/` (segmenter + character map), `icons/`, `.well-known/` (Android asset links), and `public/data/` → `dist/data/`. `server.mjs`, `package.json`, `scripts/`, and raw `scripts/data/` are not uploaded.
 - Live site: **https://wordlens-9qt.pages.dev**.
 
 ## Notes

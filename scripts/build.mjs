@@ -1,6 +1,6 @@
 /* Copy only the static app files to dist/ for Cloudflare Pages.
    Local-only files (server.mjs, package.json, README, scripts) are left out. */
-import { cp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, rm, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,11 +24,17 @@ for (const dir of DIRS) {
 await cp(path.join(ROOT, 'public', 'data'), path.join(DIST, 'data'), { recursive: true });
 
 // Stamp the service-worker cache version from a hash of the shell
-// files, so any shell-changing deploy gets a fresh cache name with
-// no manual bump (and identical builds stay byte-identical).
+// files AND the dictionary data, so any shell- or data-changing
+// deploy gets a fresh cache name with no manual bump (and identical
+// builds stay byte-identical).
 const hash = createHash('sha256');
 for (const f of ['index.html', 'styles.css', 'app.js', 'favicon.svg', 'manifest.webmanifest', 'vendor/t2s-map.js', 'vendor/zh-seg.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png']) {
   hash.update(await readFile(path.join(ROOT, f)));
+}
+const dataFiles = (await readdir(path.join(ROOT, 'public', 'data'))).filter((f) => f.endsWith('.json')).sort();
+for (const f of dataFiles) {
+  hash.update(f);
+  hash.update(await readFile(path.join(ROOT, 'public', 'data', f)));
 }
 const cacheVersion = 'wordlens-' + hash.digest('hex').slice(0, 12);
 const swPath = path.join(DIST, 'sw.js');
