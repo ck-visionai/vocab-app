@@ -1024,7 +1024,7 @@ main {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 1120px;
+  width: min(1120px, calc(100% - 24px));
   margin: 10px auto 0;
   padding: 10px 12px 10px 16px;
   border: 1px solid var(--line);
@@ -1627,7 +1627,7 @@ main {
 .hero-visual { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
 .orb { position: absolute; border-radius: 50%; }
 .orb-1 { width: 260px; height: 260px; left: -80px; top: -70px; background: radial-gradient(circle, rgba(139, 124, 255, .42), transparent 68%); }
-.orb-2 { width: 220px; height: 220px; right: -60px; bottom: 6%; background: radial-gradient(circle, rgba(255, 122, 89, .34), transparent 68%); }
+.orb-2 { width: 220px; height: 220px; right: -12px; bottom: 6%; background: radial-gradient(circle, rgba(255, 122, 89, .34), transparent 68%); }
 .orb-3 { width: 120px; height: 120px; right: 22%; top: -30px; background: radial-gradient(circle, rgba(245, 196, 81, .32), transparent 68%); }
 .float-chip {
   position: absolute;
@@ -1678,6 +1678,30 @@ main {
   .fc-4 { bottom: 4px; left: 4%; right: auto; --r: -3deg; }
   .float-chip { padding: 6px 11px; border-radius: 13px; }
   .fc-word { font-size: .88rem; }
+}
+/* Very small phones: shrink the mascot so it never covers chip text. */
+@media (max-width: 380px) {
+  .hero-mascot { width: 60px; height: 60px; left: calc(50% - 30px); top: 26px; }
+}
+/* Tablet (761-1239px): the centred headline and search card span
+   most of the width, so floating chips/mascot would collide with
+   text — show only the soft background orbs here. */
+@media (min-width: 761px) and (max-width: 1239px) {
+  .float-chip, .hero-mascot { display: none; }
+}
+/* Wide desktop: chips/mascot in fixed side slots with clear vertical
+   separation, never touching the centred headline, subtext, or the
+   search card (which is 720px wide, centred). */
+@media (min-width: 1240px) {
+  .orb-2 { right: -60px; }
+  .float-chip { padding: 7px 12px; }
+  .fc-word { font-size: .95rem; }
+  .fc-1 { top: 8px; left: 0; right: auto; bottom: auto; --r: -5deg; }
+  .fc-2 { top: 8px; right: 0; left: auto; bottom: auto; --r: 4deg; }
+  .fc-3 { top: 118px; left: 0; right: auto; bottom: auto; --r: 4deg; }
+  .fc-5 { top: 118px; right: 0; left: auto; bottom: auto; --r: 3deg; }
+  .fc-4 { top: 214px; left: 0; right: auto; bottom: auto; --r: -4deg; }
+  .hero-mascot { top: 208px; right: 22px; bottom: auto; left: auto; width: 100px; height: 100px; }
 }
 
 /* ---------- confetti celebrations ---------- */
