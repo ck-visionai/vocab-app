@@ -2118,7 +2118,7 @@
     mode: 'mcq', screen: 'home', summaryMode: '',
     queue: [], idx: 0, choices: [], locked: false, picked: '', lastXp: 0, flipped: false,
     correct: 0, answered: 0, combo: 0, bestCombo: 0, earned: 0, missed: [],
-    summaryTime: 0, summaryBonus: 0, match: null, timerId: null, scrabble: null,
+    summaryTime: 0, summaryBonus: 0, match: null, timerId: null, boardGame: null, boardLoading: false,
   };
 
   function shuffle(arr) {
@@ -2332,147 +2332,6 @@
     quizState.choices = e ? quizChoices(e) : [];
   }
 
-  // Scrabble: unscramble the tiles of a saved word (English letters or
-  // Chinese characters), given its meaning as the hint.
-  function scrabbleWordFor(entry) {
-    if (!entry) return '';
-    const w = cleanText(entry.kind === 'sentence' ? (entry.quizWord || '') : entry.term);
-    if (entry.lang === 'zh') return /^[\u3400-\u9FFF]{2,6}$/.test(w) ? w : '';
-    return /^[A-Za-z]{3,14}$/.test(w) ? w : '';
-  }
-
-  function scrabblePool(list) {
-    return quizEligible(list).filter((x) => scrabbleWordFor(x));
-  }
-
-  function prepareScrabble() {
-    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
-    const word = entry ? scrabbleWordFor(entry) : '';
-    if (!entry || !word) { quizState.scrabble = null; return; }
-    const target = entry.lang === 'zh' ? word : word.toLowerCase();
-    const chars = entry.lang === 'zh' ? [...word] : target.split('');
-    let tiles = chars.map((ch, i) => ({ id: i, ch, used: false }));
-    let guard = 0;
-    do {
-      tiles = shuffle(tiles);
-      guard += 1;
-    } while (guard < 12 && tiles.map((t) => t.ch).join('') === target);
-    quizState.scrabble = { word: target, tiles, placed: [], attempts: 0, hintUsed: false, wrongFlash: false };
-  }
-
-  function scrabblePlace(tileId) {
-    const s = quizState.scrabble;
-    if (!s || quizState.locked) return;
-    const tile = s.tiles.find((t) => t.id === tileId);
-    if (!tile || tile.used) return;
-    tile.used = true;
-    s.placed.push(tile.id);
-    s.wrongFlash = false;
-    if (s.placed.length === s.tiles.length) {
-      checkScrabble();
-      return;
-    }
-    renderQuiz();
-  }
-
-  function scrabbleRemoveAt(pos) {
-    const s = quizState.scrabble;
-    if (!s || quizState.locked) return;
-    const id = s.placed[pos];
-    if (id === undefined) return;
-    const tile = s.tiles.find((t) => t.id === id);
-    if (tile) tile.used = false;
-    s.placed.splice(pos, 1);
-    s.wrongFlash = false;
-    renderQuiz();
-  }
-
-  function checkScrabble() {
-    const s = quizState.scrabble;
-    if (!s || quizState.locked || s.placed.length !== s.tiles.length) return;
-    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
-    if (!entry) { quizAdvance(); return; }
-    const guess = s.placed.map((id) => (s.tiles.find((t) => t.id === id) || {}).ch || '').join('');
-    if (guess === s.word) {
-      let xp;
-      if (s.hintUsed) {
-        xp = 8;
-      } else if (s.attempts === 0) {
-        quizState.combo += 1;
-        quizState.bestCombo = Math.max(quizState.bestCombo, quizState.combo);
-        xp = 15 + Math.min(10, (quizState.combo - 1) * 2);
-      } else {
-        xp = 10;
-      }
-      quizState.locked = true;
-      quizState.picked = s.word;
-      quizState.lastXp = xp;
-      quizState.answered += 1;
-      quizState.correct += 1;
-      quizState.earned += xp;
-      recordQuizResult(entry.term, true, xp);
-      renderQuiz();
-      spawnConfettiBurst(18);
-    } else {
-      s.attempts += 1;
-      s.wrongFlash = true;
-      quizState.combo = 0;
-      if (s.attempts === 1 && !quizState.missed.includes(entry.term)) quizState.missed.push(entry.term);
-      renderQuiz();
-    }
-  }
-
-  function scrabbleGiveUp() {
-    const s = quizState.scrabble;
-    if (!s || quizState.locked) return;
-    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
-    if (!entry) { quizAdvance(); return; }
-    quizState.combo = 0;
-    if (!quizState.missed.includes(entry.term)) quizState.missed.push(entry.term);
-    quizState.locked = true;
-    quizState.picked = '';
-    quizState.lastXp = 0;
-    quizState.answered += 1;
-    recordQuizResult(entry.term, false, 0);
-    renderQuiz();
-  }
-
-  function scrabbleHint() {
-    const s = quizState.scrabble;
-    if (!s || quizState.locked) return;
-    let pos = s.placed.findIndex((id, i) => {
-      const t = s.tiles.find((x) => x.id === id);
-      return !t || t.ch !== s.word[i];
-    });
-    if (pos === -1) pos = s.placed.length;
-    if (pos >= s.word.length) return;
-    // Free every tile from the first wrong slot onward, then place the
-    // correct tile for that slot from the unused tray.
-    for (let i = s.placed.length - 1; i >= pos; i--) {
-      const t = s.tiles.find((x) => x.id === s.placed[i]);
-      if (t) t.used = false;
-    }
-    s.placed.length = pos;
-    const want = s.word[pos];
-    const tile = s.tiles.find((t) => !t.used && t.ch === want);
-    if (!tile) return;
-    tile.used = true;
-    s.placed.push(tile.id);
-    s.hintUsed = true;
-    s.wrongFlash = false;
-    if (s.placed.length === s.tiles.length) { checkScrabble(); return; }
-    renderQuiz();
-  }
-
-  function scrabbleShuffle() {
-    const s = quizState.scrabble;
-    if (!s || quizState.locked) return;
-    const used = s.tiles.filter((t) => t.used);
-    const unused = shuffle(s.tiles.filter((t) => !t.used));
-    s.tiles = [...used, ...unused];
-    renderQuiz();
-  }
-
   function startMatchRound() {
     const items = pickQuizQueue(6);
     if (items.length < 2) { quizState.match = null; quizState.screen = 'home'; return; }
@@ -2489,13 +2348,29 @@
 
   function startQuiz(mode) {
     stopMatchTimer();
-    quizState.mode = (mode === 'flash' || mode === 'match' || mode === 'scrabble') ? mode : 'mcq';
-    quizState.scrabble = null;
+    quizState.mode = (mode === 'flash' || mode === 'match' || mode === 'board') ? mode : 'mcq';
     quizState.screen = 'play';
     quizState.idx = 0; quizState.correct = 0; quizState.answered = 0;
     quizState.combo = 0; quizState.bestCombo = 0; quizState.earned = 0;
     quizState.missed = []; quizState.flipped = false; quizState.locked = false;
     quizState.picked = ''; quizState.lastXp = 0; quizState.summaryTime = 0; quizState.summaryBonus = 0;
+    if (quizState.mode === 'board') {
+      quizState.match = null;
+      quizState.boardGame = null;
+      quizState.boardLoading = true;
+      renderQuiz();
+      loadEnDict().then((dict) => {
+        buildBoardDicts(dict);
+        if (quizState.mode !== 'board' || quizState.screen !== 'play') return;
+        initBoardGame();
+        renderQuiz();
+      }).catch(() => {
+        quizState.boardLoading = false;
+        quizState.screen = 'home';
+        renderQuiz();
+      });
+      return;
+    }
     if (quizState.mode === 'match') {
       if (quizEligible().length < 2) { quizState.screen = 'home'; renderQuiz(); return; }
       startMatchRound();
@@ -2503,13 +2378,8 @@
       return;
     }
     quizState.match = null;
-    if (quizState.mode === 'scrabble') {
-      quizState.queue = pickQuizQueue(10, scrabblePool()).map((x) => x.term);
-      prepareScrabble();
-    } else {
-      quizState.queue = pickQuizQueue(quizState.mode === 'flash' ? 20 : 10).map((x) => x.term);
-      prepareCurrentChoices();
-    }
+    quizState.queue = pickQuizQueue(quizState.mode === 'flash' ? 20 : 10).map((x) => x.term);
+    prepareCurrentChoices();
     renderQuiz();
   }
 
@@ -2517,7 +2387,6 @@
     quizState.idx += 1;
     quizState.locked = false; quizState.picked = ''; quizState.flipped = false; quizState.lastXp = 0;
     if (quizState.idx >= quizState.queue.length) finishQuizRound(quizState.mode);
-    else if (quizState.mode === 'scrabble') prepareScrabble();
     else prepareCurrentChoices();
     renderQuiz();
   }
@@ -2685,59 +2554,583 @@
     </div>`;
   }
 
-  function renderScrabblePlay() {
-    const total = quizState.queue.length;
-    if (!total) return '<p class="empty">No words to unscramble yet. Look up and save a few words first.</p>';
-    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
-    const s = quizState.scrabble;
-    if (!entry || !s) return '<p class="empty">That word was removed from your saved list.</p><button type="button" class="ghost-btn" data-quiz-home>Back to review choices</button>';
-    const badge = entry.kind === 'sentence' ? 'Sentence' : (entry.pos ? posLabel(entry.pos) : 'Word');
-    const langName = entry.lang === 'zh' ? '中文' : 'English';
-    const hintHtml = entry.kind === 'sentence'
-      ? `<p class="quiz-sub">In this sentence, unscramble the word that means:</p><p class="quiz-scrabble-sentence" lang="${entry.lang === 'zh' ? 'zh-Hans' : 'en'}">“${esc(entry.term)}”</p><p class="quiz-answer-text" lang="${entry.answerLang === 'zh' ? 'zh-Hans' : 'en'}">${esc(entry.answer)}</p>`
-      : `<p class="quiz-sub">Unscramble the tiles to spell the ${langName} word that means:</p><p class="quiz-answer-text" lang="${entry.answerLang === 'zh' ? 'zh-Hans' : 'en'}">${esc(entry.answer)}</p>`;
-    const slotEls = [];
-    for (let i = 0; i < s.tiles.length; i++) {
-      const id = s.placed[i];
-      if (id === undefined) {
-        slotEls.push('<span class="scrabble-slot is-empty" aria-hidden="true"></span>');
-      } else {
-        const tile = s.tiles.find((t) => t.id === id);
-        slotEls.push(`<button type="button" class="scrabble-slot${s.wrongFlash ? ' is-wrong' : ''}" data-scrabble-slot="${i}" aria-label="Remove ${esc(tile ? tile.ch : '')} from slot ${i + 1}"><span lang="${entry.lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(tile ? tile.ch : '')}</span></button>`);
+  /* ============================================================
+     Scrabble board game (Hasbro-style): 15x15 board, premium
+     squares, tile bag/racks, dictionary-validated placements,
+     computer opponent. Words are checked against the offline
+     ECDICT dictionary already shipped with the app.
+     ============================================================ */
+  const TILE_VALUES = { A: 1, B: 3, C: 3, D: 2, E: 1, F: 4, G: 2, H: 4, I: 1, J: 8, K: 5, L: 1, M: 3, N: 1, O: 1, P: 3, Q: 10, R: 1, S: 1, T: 1, U: 1, V: 4, W: 4, X: 8, Y: 4, Z: 10, '*': 0 };
+  const TILE_COUNTS = { A: 9, B: 2, C: 2, D: 4, E: 12, F: 2, G: 3, H: 2, I: 9, J: 1, K: 1, L: 4, M: 2, N: 6, O: 8, P: 2, Q: 1, R: 6, S: 4, T: 6, U: 4, V: 2, W: 2, X: 1, Y: 2, Z: 1, '*': 2 };
+  const BOARD_PREMIUMS = (() => {
+    const m = new Map();
+    const put = (list, t) => list.forEach(([r, c]) => m.set(r * 15 + c, t));
+    put([[0, 0], [0, 7], [0, 14], [7, 0], [7, 14], [14, 0], [14, 7], [14, 14]], 'TW');
+    put([[1, 1], [1, 13], [2, 2], [2, 12], [3, 3], [3, 11], [4, 4], [4, 10], [10, 4], [10, 10], [11, 3], [11, 11], [12, 2], [12, 12], [13, 1], [13, 13]], 'DW');
+    put([[1, 5], [1, 9], [5, 1], [5, 5], [5, 9], [5, 13], [9, 1], [9, 5], [9, 9], [9, 13], [13, 5], [13, 9]], 'TL');
+    put([[0, 3], [0, 11], [2, 6], [2, 8], [3, 0], [3, 7], [3, 14], [6, 2], [6, 6], [6, 8], [6, 12], [7, 3], [7, 11], [8, 2], [8, 6], [8, 8], [8, 12], [11, 0], [11, 7], [11, 14], [12, 6], [12, 8], [14, 3], [14, 11]], 'DL');
+    m.set(7 * 15 + 7, 'DW');
+    return m;
+  })();
+  let boardDictSet = null;
+  let boardWordsByLen = null;
+
+  function buildBoardDicts(dict) {
+    const words = Object.keys(dict || {}).filter((w) => /^[a-z]{2,15}$/.test(w));
+    boardDictSet = new Set(words);
+    boardWordsByLen = {};
+    for (const w of words) {
+      if (!boardWordsByLen[w.length]) boardWordsByLen[w.length] = [];
+      boardWordsByLen[w.length].push(w);
+    }
+  }
+
+  function makeTileBag() {
+    const bag = [];
+    let id = 0;
+    for (const [ch, n] of Object.entries(TILE_COUNTS)) {
+      for (let i = 0; i < n; i++) bag.push({ id: id++, ch, val: TILE_VALUES[ch] || 0 });
+    }
+    return shuffle(bag);
+  }
+
+  function initBoardGame() {
+    const bag = makeTileBag();
+    const draw = (rack) => { while (rack.length < 7 && bag.length) rack.push(bag.pop()); };
+    const bg = {
+      board: new Array(225).fill(null),
+      bag,
+      racks: { player: [], cpu: [] },
+      turn: 'player',
+      scores: { player: 0, cpu: 0 },
+      finalScores: null,
+      log: ['Your turn — build a word that covers the centre star.'],
+      scoreless: 0,
+      busy: false,
+      ended: false,
+      xpEarned: 0,
+      place: { tiles: [], start: -1, dir: 'H', exchangeMode: false, exchangeIds: [] },
+    };
+    draw(bg.racks.player);
+    draw(bg.racks.cpu);
+    quizState.boardGame = bg;
+    quizState.boardLoading = false;
+  }
+
+  function computeBoardPlay(board, newTiles) {
+    const fail = (reason) => ({ valid: false, reason, score: 0, mainWord: '', crosses: [] });
+    if (!boardDictSet) return fail('Dictionary is still loading.');
+    if (!newTiles.length) return fail('Place at least one tile.');
+    const placedMap = new Map(newTiles.map((t) => [t.r * 15 + t.c, t]));
+    const letterAt = (r, c) => {
+      if (r < 0 || r > 14 || c < 0 || c > 14) return null;
+      const p = placedMap.get(r * 15 + c);
+      if (p) return p.ch;
+      const b = board[r * 15 + c];
+      return b ? b.ch : null;
+    };
+    const sameRow = newTiles.every((t) => t.r === newTiles[0].r);
+    const sameCol = newTiles.every((t) => t.c === newTiles[0].c);
+    if (!sameRow && !sameCol) return fail('Tiles must be in one row or one column.');
+    const dirR = sameRow ? 0 : 1;
+    const dirC = sameRow ? 1 : 0;
+    const coords = newTiles.map((t) => (dirR ? t.r : t.c));
+    const lo = Math.min(...coords);
+    const hi = Math.max(...coords);
+    for (let v = lo; v <= hi; v++) {
+      const r = dirR ? v : newTiles[0].r;
+      const c = dirC ? v : newTiles[0].c;
+      if (!letterAt(r, c)) return fail('Gaps must be filled by tiles already on the board.');
+    }
+    // Extend the main run over adjacent existing tiles.
+    let sr = newTiles[0].r;
+    let sc = newTiles[0].c;
+    while (letterAt(sr - dirR, sc - dirC)) { sr -= dirR; sc -= dirC; }
+    let er = sr;
+    let ec = sc;
+    const runCells = [];
+    while (letterAt(er, ec)) {
+      runCells.push({ r: er, c: ec });
+      er += dirR; ec += dirC;
+    }
+    const mainWord = runCells.map(({ r, c }) => letterAt(r, c)).join('');
+    if (mainWord.length < 2) return fail('Your word needs at least two letters.');
+    if (!boardDictSet.has(mainWord)) return fail(`“${mainWord.toUpperCase()}” is not in the dictionary.`);
+    const runScore = (cells) => {
+      let sum = 0;
+      let wordMult = 1;
+      for (const { r, c } of cells) {
+        const idx = r * 15 + c;
+        const placed = placedMap.get(idx);
+        if (placed) {
+          let v = placed.blank ? 0 : (TILE_VALUES[String(placed.ch).toUpperCase()] || 0);
+          const prem = BOARD_PREMIUMS.get(idx);
+          if (prem === 'DL') v *= 2;
+          else if (prem === 'TL') v *= 3;
+          else if (prem === 'DW') wordMult *= 2;
+          else if (prem === 'TW') wordMult *= 3;
+          sum += v;
+        } else {
+          const b = board[idx];
+          sum += b ? (TILE_VALUES[String(b.ch).toUpperCase()] || 0) : 0;
+        }
+      }
+      return sum * wordMult;
+    };
+    const crosses = [];
+    for (const t of newTiles) {
+      const pr = dirC;
+      const pc = dirR;
+      let r = t.r;
+      let c = t.c;
+      while (letterAt(r - pr, c - pc)) { r -= pr; c -= pc; }
+      const cells = [];
+      let wr = r;
+      let wc = c;
+      while (letterAt(wr, wc)) { cells.push({ r: wr, c: wc }); wr += pr; wc += pc; }
+      if (cells.length >= 2) {
+        const word = cells.map(({ r: cr, c: cc }) => letterAt(cr, cc)).join('');
+        if (!boardDictSet.has(word)) return fail(`“${word.toUpperCase()}” (crossing) is not in the dictionary.`);
+        crosses.push({ word, cells });
       }
     }
-    const tileEls = s.tiles.map((t) =>
-      `<button type="button" class="scrabble-tile${entry.lang === 'zh' ? ' zh' : ''}" data-scrabble-tile="${t.id}" lang="${entry.lang === 'zh' ? 'zh-Hans' : 'en'}" aria-label="Place letter ${esc(t.ch)}"${t.used ? ' disabled' : ''}><span>${esc(t.ch)}</span></button>`).join('');
-    let feedback = '';
-    if (quizState.locked) {
-      const wasCorrect = quizState.picked === s.word;
-      const head = wasCorrect
-        ? `Correct! You spelled “${esc(s.word)}”. +${quizState.lastXp} XP`
-        : `The word is: <strong>${esc(s.word)}</strong>`;
-      const detail = entry.detail && entry.detail !== entry.answer ? `<span class="quiz-detail">${esc(entry.detail)}</span>` : '';
-      feedback = `<div class="quiz-feedback ${wasCorrect ? 'is-good' : 'is-bad'}" role="status"><p>${head}</p>${detail}<button type="button" class="btn-go quiz-next" data-quiz-next>${quizState.idx + 1 >= total ? 'See results' : 'Next word'}</button></div>`;
-    } else if (s.wrongFlash) {
-      feedback = '<p class="quiz-hint" role="status">Not quite — tap a tile in the answer slots to take it back, then try again.</p>';
+    const boardHasTiles = board.some(Boolean);
+    if (!boardHasTiles) {
+      if (newTiles.length < 2) return fail('Your first word needs at least two tiles.');
+      if (!newTiles.some((t) => t.r === 7 && t.c === 7)) return fail('Your first word must cover the centre star.');
+    } else {
+      const inRun = runCells.some(({ r, c }) => board[r * 15 + c] && !placedMap.has(r * 15 + c));
+      const adjacent = newTiles.some((t) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => {
+        const rr = t.r + dr;
+        const cc = t.c + dc;
+        return rr >= 0 && rr <= 14 && cc >= 0 && cc <= 14 && board[rr * 15 + cc] && !placedMap.has(rr * 15 + cc);
+      }));
+      if (!inRun && !adjacent) return fail('Your word must touch tiles already on the board.');
     }
-    const controls = quizState.locked ? '' : `<div class="quiz-grade-row scrabble-controls">
-      <button type="button" class="ghost-btn" data-scrabble-shuffle>Shuffle tiles</button>
-      <button type="button" class="ghost-btn" data-scrabble-hint>Hint: place a letter (−XP)</button>
-      <button type="button" class="ghost-btn quiz-grade-miss" data-scrabble-giveup>Show answer</button>
-    </div>`;
-    return `${quizProgressHtml(total)}<div class="quiz-prompt">
-      <div class="badges"><span class="badge badge-${entry.lang}">${langName}</span><span class="badge badge-kind">${esc(badge)}</span></div>
-      ${hintHtml}
-      ${canListen && entry.kind !== 'sentence' ? listenButton({ text: s.word, lang: entry.lang }, true) : ''}
-    </div>
-    <div class="scrabble-slots" aria-label="Your answer">${slotEls.join('')}</div>
-    <div class="scrabble-tiles" aria-label="Available tiles">${tileEls}</div>
-    ${controls}
-    ${feedback}`;
+    let score = runScore(runCells);
+    for (const cross of crosses) score += runScore(cross.cells);
+    if (newTiles.length === 7) score += 50;
+    return { valid: true, reason: '', score, mainWord, crosses: crosses.map((x) => x.word), runCells };
+  }
+
+  function rackValue(rack) {
+    return (rack || []).reduce((sum, t) => sum + (t.val || 0), 0);
+  }
+
+  function refillRack(bg, who) {
+    while (bg.racks[who].length < 7 && bg.bag.length) bg.racks[who].push(bg.bag.pop());
+  }
+
+  function applyBoardPlay(bg, who, newTiles, result) {
+    for (const t of newTiles) {
+      bg.board[t.r * 15 + t.c] = { ch: t.ch, by: who, blank: !!t.blank };
+    }
+    bg.racks[who] = bg.racks[who].filter((x) => !newTiles.some((t) => t.tileId === x.id));
+    bg.scores[who] += result.score;
+    const bingo = newTiles.length === 7 ? ' — BINGO! +50' : '';
+    const crossesTxt = result.crosses && result.crosses.length ? ` (crossing ${result.crosses.map((w) => w.toUpperCase()).join(', ')})` : '';
+    bg.log.unshift(`${who === 'player' ? 'You played' : 'Computer played'} ${result.mainWord.toUpperCase()}${crossesTxt} for ${result.score} points${bingo}.`);
+    bg.log = bg.log.slice(0, 6);
+    bg.scoreless = 0;
+    refillRack(bg, who);
+    if (who === 'player') {
+      bg.xpEarned += result.score;
+      addQuizXp(result.score);
+    }
+  }
+
+  function endBoardGame(bg, reason) {
+    if (bg.ended) return;
+    bg.ended = true;
+    bg.busy = false;
+    const pLeft = rackValue(bg.racks.player);
+    const cLeft = rackValue(bg.racks.cpu);
+    const final = { player: bg.scores.player, cpu: bg.scores.cpu };
+    if (!bg.bag.length && (!bg.racks.player.length || !bg.racks.cpu.length)) {
+      if (!bg.racks.player.length && bg.racks.cpu.length) { final.player += cLeft; final.cpu -= cLeft; }
+      if (!bg.racks.cpu.length && bg.racks.player.length) { final.cpu += pLeft; final.player -= pLeft; }
+    } else {
+      final.player -= pLeft;
+      final.cpu -= cLeft;
+    }
+    bg.finalScores = final;
+    const winner = final.player === final.cpu ? 'It’s a tie!' : (final.player > final.cpu ? 'You win!' : 'Computer wins.');
+    bg.log.unshift(`${reason} ${winner} Final: You ${final.player} — Computer ${final.cpu}.`);
+    bg.log = bg.log.slice(0, 6);
+    finishQuizRound('board');
+  }
+
+  function checkBoardEnd(bg) {
+    if (bg.ended) return true;
+    if (bg.scoreless >= 6) {
+      endBoardGame(bg, 'Six scoreless turns passed — game over.');
+      return true;
+    }
+    if (!bg.bag.length && (!bg.racks.player.length || !bg.racks.cpu.length)) {
+      endBoardGame(bg, 'The tile bag is empty and a rack ran out — game over.');
+      return true;
+    }
+    return false;
+  }
+
+  function boardAdvanceTurn(bg) {
+    if (checkBoardEnd(bg)) { renderQuiz(); return; }
+    bg.turn = bg.turn === 'player' ? 'cpu' : 'player';
+    bg.place = { tiles: [], start: -1, dir: 'H', exchangeMode: false, exchangeIds: [] };
+    if (bg.turn === 'cpu') {
+      bg.busy = true;
+      renderQuiz();
+      setTimeout(() => cpuTakeTurn(), 650);
+      return;
+    }
+    renderQuiz();
+  }
+
+  function cpuTakeTurn() {
+    const bg = quizState.boardGame;
+    if (!bg || bg.ended || bg.turn !== 'cpu') return;
+    const play = findCpuPlay(bg);
+    bg.busy = false;
+    if (play) {
+      applyBoardPlay(bg, 'cpu', play.newTiles, play);
+    } else if (bg.bag.length) {
+      const give = bg.racks.cpu.splice(0, Math.min(3, bg.racks.cpu.length));
+      bg.bag.push(...give);
+      bg.bag = shuffle(bg.bag);
+      refillRack(bg, 'cpu');
+      bg.scoreless += 1;
+      bg.log.unshift('Computer exchanged tiles.');
+      bg.log = bg.log.slice(0, 6);
+    } else {
+      bg.scoreless += 1;
+      bg.log.unshift('Computer passed.');
+      bg.log = bg.log.slice(0, 6);
+    }
+    bg.turn = 'player';
+    bg.place = { tiles: [], start: -1, dir: 'H', exchangeMode: false, exchangeIds: [] };
+    if (!checkBoardEnd(bg)) renderQuiz();
+    else renderQuiz();
+  }
+
+  function canFormWord(word, rack) {
+    const counts = {};
+    let blanks = 0;
+    for (const t of rack) {
+      if (t.ch === '*') blanks += 1;
+      else counts[t.ch.toLowerCase()] = (counts[t.ch.toLowerCase()] || 0) + 1;
+    }
+    let deficit = 0;
+    const need = {};
+    for (const ch of word) need[ch] = (need[ch] || 0) + 1;
+    for (const ch of Object.keys(need)) {
+      const missing = need[ch] - (counts[ch] || 0);
+      if (missing > 0) deficit += missing;
+      if (deficit > blanks) return false;
+    }
+    return true;
+  }
+
+  function tilesForWordOnLine(bg, cells, word) {
+    // Returns newTiles if the rack can supply every non-board letter.
+    const rack = bg.racks.cpu;
+    const pool = rack.map((t) => ({ ...t }));
+    const out = [];
+    for (let i = 0; i < cells.length; i++) {
+      const idx = cells[i];
+      if (bg.board[idx]) continue;
+      const want = word[i];
+      let ti = pool.findIndex((t) => t.ch !== '*' && t.ch.toLowerCase() === want);
+      let blank = false;
+      if (ti < 0) { ti = pool.findIndex((t) => t.ch === '*'); blank = ti >= 0; }
+      if (ti < 0) return null;
+      const tile = pool.splice(ti, 1)[0];
+      out.push({ r: Math.floor(idx / 15), c: idx % 15, ch: want, tileId: tile.id, blank });
+    }
+    return out.length ? out : null;
+  }
+
+  function findCpuPlay(bg) {
+    if (!boardDictSet || !boardWordsByLen) return null;
+    const rack = bg.racks.cpu;
+    let best = null;
+    const consider = (newTiles) => {
+      if (!newTiles || !newTiles.length) return;
+      const res = computeBoardPlay(bg.board, newTiles);
+      if (!res.valid) return;
+      if (!best || res.score > best.score || (res.score === best.score && Math.random() < 0.25)) {
+        best = { newTiles: newTiles.map((t) => ({ ...t })), ...res };
+      }
+    };
+    const boardEmpty = !bg.board.some(Boolean);
+    if (boardEmpty) {
+      for (let len = 2; len <= 8; len++) {
+        for (const word of boardWordsByLen[len] || []) {
+          if (!canFormWord(word, rack)) continue;
+          for (let off = 0; off < word.length; off++) {
+            const startC = 7 - off;
+            if (startC < 0 || startC + word.length > 15) continue;
+            const hCells = Array.from({ length: word.length }, (_, i) => 7 * 15 + startC + i);
+            consider(tilesForWordOnLine(bg, hCells, word));
+            const vCells = Array.from({ length: word.length }, (_, i) => (7 - off + i) * 15 + 7);
+            if (vCells.every((idx) => idx >= 0 && idx < 225)) consider(tilesForWordOnLine(bg, vCells, word));
+          }
+        }
+      }
+      return best;
+    }
+    // Anchor cells: occupied cells plus their empty neighbours. Spans
+    // must touch an anchor, which keeps generation fast and connected.
+    const anchors = new Set();
+    bg.board.forEach((cell, idx) => {
+      if (!cell) return;
+      anchors.add(idx);
+      const r = Math.floor(idx / 15);
+      const c = idx % 15;
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const rr = r + dr;
+        const cc = c + dc;
+        if (rr >= 0 && rr < 15 && cc >= 0 && cc < 15) anchors.add(rr * 15 + cc);
+      }
+    });
+    const tryLine = (cells) => {
+      if (!cells.some((idx) => anchors.has(idx))) return;
+      const len = cells.length;
+      const pattern = cells.map((idx) => (bg.board[idx] ? bg.board[idx].ch : null));
+      for (const word of boardWordsByLen[len] || []) {
+        let ok = true;
+        for (let i = 0; i < len; i++) {
+          if (pattern[i] && pattern[i] !== word[i]) { ok = false; break; }
+        }
+        if (!ok) continue;
+        consider(tilesForWordOnLine(bg, cells, word));
+      }
+    };
+    for (let len = 2; len <= 8; len++) {
+      for (let r = 0; r < 15; r++) {
+        for (let c0 = 0; c0 + len <= 15; c0++) {
+          tryLine(Array.from({ length: len }, (_, i) => r * 15 + c0 + i));
+        }
+      }
+      for (let c = 0; c < 15; c++) {
+        for (let r0 = 0; r0 + len <= 15; r0++) {
+          tryLine(Array.from({ length: len }, (_, i) => (r0 + i) * 15 + c));
+        }
+      }
+    }
+    return best;
+  }
+
+  function playerNewTiles(bg) {
+    const place = bg.place;
+    if (!place.tiles.length || place.start < 0) return null;
+    if (place.tiles.some((t) => !t.ch)) return { needsLetter: true, tiles: [] };
+    const dirR = place.dir === 'V' ? 1 : 0;
+    const dirC = dirR ? 0 : 1;
+    let r = Math.floor(place.start / 15);
+    let c = place.start % 15;
+    let k = 0;
+    const out = [];
+    while (k < place.tiles.length) {
+      if (r > 14 || c > 14) return { overflow: true, tiles: out };
+      if (!bg.board[r * 15 + c]) {
+        const st = place.tiles[k];
+        const tile = bg.racks.player.find((t) => t.id === st.id);
+        out.push({ r, c, ch: st.ch, tileId: st.id, blank: !!(tile && tile.ch === '*') });
+        k += 1;
+      }
+      r += dirR;
+      c += dirC;
+    }
+    return out;
+  }
+
+  function boardPreview(bg) {
+    const pre = playerNewTiles(bg);
+    if (!pre) {
+      return { newTiles: [], result: null, reason: bg.place.tiles.length ? 'Tap a board square to choose where your word starts.' : '' };
+    }
+    if (pre.needsLetter) return { newTiles: [], result: null, reason: 'Choose a letter for the blank tile.' };
+    if (pre.overflow) return { newTiles: pre.tiles, result: null, reason: 'Your word runs off the board.' };
+    const result = computeBoardPlay(bg.board, pre);
+    return { newTiles: pre, result, reason: result.valid ? '' : result.reason };
+  }
+
+  function boardCellClick(idx) {
+    const bg = quizState.boardGame;
+    if (!bg || bg.turn !== 'player' || bg.busy || bg.ended || bg.place.exchangeMode) return;
+    bg.place.start = idx;
+    renderQuiz();
+  }
+
+  function boardRackClick(tileId) {
+    const bg = quizState.boardGame;
+    if (!bg || bg.turn !== 'player' || bg.busy || bg.ended) return;
+    if (bg.place.exchangeMode) {
+      const i = bg.place.exchangeIds.indexOf(tileId);
+      if (i >= 0) bg.place.exchangeIds.splice(i, 1);
+      else bg.place.exchangeIds.push(tileId);
+      renderQuiz();
+      return;
+    }
+    const si = bg.place.tiles.findIndex((t) => t.id === tileId);
+    if (si >= 0) bg.place.tiles.splice(si, 1);
+    else {
+      const tile = bg.racks.player.find((t) => t.id === tileId);
+      if (!tile) return;
+      bg.place.tiles.push({ id: tileId, ch: tile.ch === '*' ? null : tile.ch.toLowerCase() });
+    }
+    renderQuiz();
+  }
+
+  function boardConfirmPlay() {
+    const bg = quizState.boardGame;
+    if (!bg || bg.turn !== 'player' || bg.busy || bg.ended || bg.place.exchangeMode) return;
+    const { newTiles, result } = boardPreview(bg);
+    if (!result || !result.valid) return;
+    applyBoardPlay(bg, 'player', newTiles, result);
+    spawnConfettiBurst(14);
+    bg.place = { tiles: [], start: -1, dir: 'H', exchangeMode: false, exchangeIds: [] };
+    boardAdvanceTurn(bg);
+  }
+
+  function boardPass() {
+    const bg = quizState.boardGame;
+    if (!bg || bg.turn !== 'player' || bg.busy || bg.ended) return;
+    bg.scoreless += 1;
+    bg.log.unshift('You passed.');
+    bg.log = bg.log.slice(0, 6);
+    bg.place = { tiles: [], start: -1, dir: 'H', exchangeMode: false, exchangeIds: [] };
+    boardAdvanceTurn(bg);
+  }
+
+  function boardExchangeConfirm() {
+    const bg = quizState.boardGame;
+    if (!bg || bg.turn !== 'player' || bg.busy || bg.ended) return;
+    const ids = bg.place.exchangeIds;
+    if (!ids.length || !bg.bag.length) return;
+    const returning = bg.racks.player.filter((t) => ids.includes(t.id));
+    bg.racks.player = bg.racks.player.filter((t) => !ids.includes(t.id));
+    bg.bag = shuffle([...bg.bag, ...returning]);
+    refillRack(bg, 'player');
+    bg.scoreless += 1;
+    bg.log.unshift(`You exchanged ${ids.length} tile${ids.length === 1 ? '' : 's'}.`);
+    bg.log = bg.log.slice(0, 6);
+    bg.place = { tiles: [], start: -1, dir: 'H', exchangeMode: false, exchangeIds: [] };
+    boardAdvanceTurn(bg);
+  }
+
+  function renderBoardPlay() {
+    if (quizState.boardLoading || !quizState.boardGame) {
+      return '<p class="empty">Loading the dictionary for Scrabble…</p>';
+    }
+    const bg = quizState.boardGame;
+    const preview = bg.turn === 'player' && !bg.ended ? boardPreview(bg) : { newTiles: [], result: null, reason: '' };
+    const ghostByIdx = new Map((preview.newTiles || []).map((t) => [t.r * 15 + t.c, t]));
+    const myTurn = bg.turn === 'player' && !bg.busy && !bg.ended;
+    let cellsHtml = '';
+    for (let i = 0; i < 225; i++) {
+      const r = Math.floor(i / 15);
+      const c = i % 15;
+      const cell = bg.board[i];
+      const ghost = ghostByIdx.get(i);
+      const prem = BOARD_PREMIUMS.get(i);
+      let cls = 'board-cell';
+      if (prem === 'TW') cls += ' is-tw';
+      else if (prem === 'DW') cls += ' is-dw';
+      else if (prem === 'TL') cls += ' is-tl';
+      else if (prem === 'DL') cls += ' is-dl';
+      if (cell) cls += cell.by === 'player' ? ' is-player' : ' is-cpu';
+      else if (ghost) cls += ' is-preview';
+      if (i === bg.place.start && myTurn) cls += ' is-start';
+      const label = cell
+        ? `${cell.ch.toUpperCase()} at row ${r + 1}, column ${c + 1}`
+        : `Empty square row ${r + 1}, column ${c + 1}${prem ? `, ${prem}` : ''}`;
+      const inner = cell
+        ? `<span lang="en">${esc(cell.ch.toUpperCase())}</span>`
+        : ghost
+          ? `<span>${esc(ghost.ch.toUpperCase())}</span>`
+          : `<span class="prem-label">${prem === 'DW' && i === 112 ? '★' : (prem || '')}</span>`;
+      cellsHtml += `<button type="button" class="${cls}" data-board-cell="${i}" aria-label="${esc(label)}"${myTurn ? '' : ' disabled'}>${inner}</button>`;
+    }
+    const stagedHtml = bg.place.tiles.length
+      ? bg.place.tiles.map((st, i) => {
+        const tile = bg.racks.player.find((t) => t.id === st.id);
+        const label = st.ch ? st.ch.toUpperCase() : '?';
+        return `<button type="button" class="board-rack-tile stage-tile" data-board-stage="${i}" aria-label="Remove ${esc(label)} from your word"><span>${esc(label)}</span>${tile && tile.ch === '*' ? '' : `<span class="tile-val">${esc(String(TILE_VALUES[label] || ''))}</span>`}</button>`;
+      }).join('')
+      : '<span class="stage-placeholder">Tap rack tiles in order to build your word</span>';
+    const needsLetter = bg.place.tiles.some((t) => !t.ch);
+    const blankPicker = needsLetter
+      ? `<div class="blank-picker" role="group" aria-label="Choose a letter for the blank tile">${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((ch) => `<button type="button" class="blank-letter-btn" data-board-blankletter="${ch.toLowerCase()}">${ch}</button>`).join('')}</div>`
+      : '';
+    const rackHtml = bg.racks.player.map((t) => {
+      const staged = bg.place.tiles.some((s) => s.id === t.id);
+      const marked = bg.place.exchangeIds.includes(t.id);
+      const cls = 'board-rack-tile' + (staged ? ' is-staged' : '') + (marked ? ' is-exchange' : '');
+      return `<button type="button" class="${cls}" data-board-rack="${t.id}" aria-label="Tile ${esc(t.ch === '*' ? 'blank' : t.ch)}, ${t.val} points"${myTurn ? '' : ' disabled'}><span>${esc(t.ch === '*' ? '?' : t.ch)}</span><span class="tile-val">${t.val}</span></button>`;
+    }).join('');
+    let previewHtml = '';
+    if (bg.ended) {
+      previewHtml = `<p class="board-preview">${esc(bg.log[0] || 'Game over.')}</p>`;
+    } else if (bg.place.exchangeMode) {
+      previewHtml = `<p class="board-preview">Tap the tiles to exchange, then confirm. Exchanging counts as your turn.</p>`;
+    } else if (bg.busy || bg.turn === 'cpu') {
+      previewHtml = '<p class="board-preview">Computer is thinking…</p>';
+    } else if (preview.result && preview.result.valid) {
+      const crossesTxt = preview.result.crosses && preview.result.crosses.length ? ` (crossing ${preview.result.crosses.join(', ').toUpperCase()})` : '';
+      previewHtml = `<p class="board-preview is-good">“${esc(preview.result.mainWord.toUpperCase())}”${esc(crossesTxt)} · ${preview.result.score} points${preview.newTiles.length === 7 ? ' — BINGO +50!' : ''}</p>`;
+    } else if (preview.reason) {
+      previewHtml = `<p class="board-preview is-bad">${esc(preview.reason)}</p>`;
+    } else {
+      previewHtml = '<p class="board-preview">Tap tiles in order, then tap the board square where your word starts.</p>';
+    }
+    const exchangeBtnHtml = bg.place.exchangeMode
+      ? `<button type="button" class="btn-go" data-board-exchange-confirm${bg.place.exchangeIds.length ? '' : ' disabled'}>Exchange ${bg.place.exchangeIds.length} tile${bg.place.exchangeIds.length === 1 ? '' : 's'}</button>`
+      : `<button type="button" class="btn-go" data-board-confirm${preview.result && preview.result.valid && myTurn ? '' : ' disabled'}>Play word${preview.result && preview.result.valid ? ` · ${preview.result.score} pts` : ''}</button>`;
+    return `<div class="board-scorebar">
+        <span class="quiz-chip">You <strong>${bg.scores.player}</strong></span>
+        <span class="fine">Bag ${bg.bag.length} tiles</span>
+        <span class="quiz-chip">Computer <strong>${bg.scores.cpu}</strong></span>
+      </div>
+      <p class="board-log" role="status">${esc(bg.log[0] || '')}</p>
+      <div class="scrabble-board" role="group" aria-label="Scrabble board">${cellsHtml}</div>
+      ${previewHtml}
+      ${blankPicker}
+      <div class="board-stage" aria-label="Tiles staged for your word">${stagedHtml}</div>
+      <div class="board-controls">
+        <button type="button" class="export-mini-btn board-dir-btn" data-board-dir="H" aria-pressed="${bg.place.dir === 'H'}">Across →</button>
+        <button type="button" class="export-mini-btn board-dir-btn" data-board-dir="V" aria-pressed="${bg.place.dir === 'V'}">Down ↓</button>
+        <button type="button" class="ghost-btn" data-board-shuffle-rack${myTurn ? '' : ' disabled'}>Shuffle rack</button>
+        <button type="button" class="ghost-btn" data-board-exchange-mode aria-pressed="${bg.place.exchangeMode}"${myTurn ? '' : ' disabled'}>Exchange tiles</button>
+        <button type="button" class="ghost-btn quiz-grade-miss" data-board-pass${myTurn ? '' : ' disabled'}>Pass turn</button>
+        <button type="button" class="ghost-btn" data-board-clear${myTurn && (bg.place.tiles.length || bg.place.start >= 0) ? '' : ' disabled'}>Clear</button>
+      </div>
+      <div class="board-rack" aria-label="Your rack">${rackHtml}</div>
+      <div class="board-confirm-row">${exchangeBtnHtml}</div>`;
   }
 
   function renderQuizSummary() {
     const mode = quizState.summaryMode || quizState.mode;
-    const modeName = mode === 'flash' ? 'Flashcards' : (mode === 'match' ? 'Matching' : (mode === 'scrabble' ? 'Scrabble' : 'Multiple choice'));
+    const modeName = mode === 'flash' ? 'Flashcards' : (mode === 'match' ? 'Matching' : (mode === 'board' ? 'Scrabble' : 'Multiple choice'));
+    if (mode === 'board' && quizState.boardGame) {
+      const bg = quizState.boardGame;
+      const fin = bg.finalScores || bg.scores;
+      const winner = fin.player === fin.cpu ? 'It’s a tie!' : (fin.player > fin.cpu ? 'You win! 🏆' : 'Computer wins.');
+      return `<div class="quiz-summary">
+        <h3 class="quiz-summary-title">${TROPHY_SVG} Scrabble game complete</h3>
+        <p class="quiz-summary-sub"><strong>${esc(winner)}</strong></p>
+        <div class="quiz-stats">
+          <span class="quiz-chip">You <strong>${fin.player}</strong></span>
+          <span class="quiz-chip">Computer <strong>${fin.cpu}</strong></span>
+          <span class="quiz-chip">+${bg.xpEarned} XP earned</span>
+        </div>
+        ${bg.log && bg.log[0] ? `<p class="quiz-summary-sub">${esc(bg.log[0])}</p>` : ''}
+        <div class="quiz-grade-row">
+          <button type="button" class="ghost-btn" data-quiz-home>Change mode</button>
+          <button type="button" class="btn-go" data-quiz-again>Play again</button>
+        </div>
+      </div>`;
+    }
     const total = quizState.answered || 0;
     const acc = total ? Math.round((quizState.correct / total) * 100) : 0;
     const missed = unique(quizState.missed || []);
@@ -2764,7 +3157,7 @@
   }
 
   function renderQuizIntro(mode, eligCount, dueCount, savedCount, sentenceNoAnswer) {
-    if (!eligCount) {
+    if (!eligCount && mode !== 'board') {
       return savedCount
         ? '<p class="empty">Your saved words cannot be quizzed yet. Sentences join the quiz once one of their words is found in the offline dictionary; single words are quizzable right away.</p>'
         : `<p class="empty">Nothing to review yet. Look up a word or sentence above — every successful lookup is saved here for later.</p><button type="button" class="btn-go" data-quiz-focus>Look up a word</button>`;
@@ -2773,16 +3166,19 @@
       mcq: 'See a saved word and pick its meaning. Correct answers build a combo for bonus XP; missed words come back sooner.',
       flash: 'Flip each card, say the meaning in your head, then grade yourself honestly. “Got it” moves the word later; “Missed it” brings it back soon.',
       match: 'Match each word to its meaning against the clock. Clean pairs earn more XP than pairs found after a miss.',
-      scrabble: 'Read the meaning, then tap the scrambled letter tiles in the right order to spell the word. A clean first try earns the most XP — a hint costs a few XP, and “Show answer” counts as a miss.',
+      board: 'The classic board game: place letter tiles on the 15×15 board to build words and score points, against the computer. Premium squares multiply letters and whole words — and using all 7 tiles at once earns a 50-point bingo!',
     }[mode] || '';
-    const label = { mcq: 'Multiple choice', flash: 'Flashcards', match: 'Matching', scrabble: 'Scrabble' }[mode] || 'Review';
+    const label = { mcq: 'Multiple choice', flash: 'Flashcards', match: 'Matching', board: 'Scrabble' }[mode] || 'Review';
     const needMore = (mode === 'match' || mode === 'mcq') && eligCount < 2;
     const sentenceNote = sentenceNoAnswer ? ` ${sentenceNoAnswer} saved sentence${sentenceNoAnswer === 1 ? '' : 's'} without a dictionary word yet ${sentenceNoAnswer === 1 ? 'is' : 'are'} not quizzable.` : '';
+    const countLine = mode === 'board'
+      ? '<p class="fine">You vs the computer · most points wins when the tile bag runs out or six scoreless turns pass.</p>'
+      : `<p class="fine">${eligCount} quizzable saved entr${eligCount === 1 ? 'y' : 'ies'} · ${dueCount} due for review.${sentenceNote}</p>`;
     return `<div class="quiz-intro">
       <p>${esc(desc)}</p>
-      <p class="fine">${eligCount} quizzable saved entr${eligCount === 1 ? 'y' : 'ies'} · ${dueCount} due for review.${sentenceNote}</p>
+      ${countLine}
       ${needMore
-        ? '      <p class="fine">Save at least 2 quizzable words to play this mode (flashcards and Scrabble work with one).</p>'
+        ? '      <p class="fine">Save at least 2 quizzable words to play this mode (flashcards work with one).</p>'
         : `<button type="button" class="btn-go quiz-start" data-quiz-start="${mode}">Start ${esc(label)}</button>`}
     </div>`;
   }
@@ -2798,7 +3194,7 @@
     const p = loadProgress();
     const lp = levelProgress(p.xp || 0);
     const acc = p.answered ? Math.round((p.hits / p.answered) * 100) : 0;
-    const tabs = [['mcq', 'Multiple choice'], ['flash', 'Flashcards'], ['match', 'Matching'], ['scrabble', 'Scrabble']]
+    const tabs = [['mcq', 'Multiple choice'], ['flash', 'Flashcards'], ['match', 'Matching'], ['board', 'Scrabble']]
       .map(([k, label]) => `<button type="button" class="quiz-tab${quizState.mode === k ? ' is-active' : ''}" data-quiz-tab="${k}" aria-pressed="${quizState.mode === k}">${label}</button>`)
       .join('');
     const levelNote = lp.next === null ? 'Top level reached.' : `${lp.next - (p.xp || 0)} XP to level ${lp.level + 1}`;
@@ -2806,11 +3202,11 @@
     if (quizState.screen === 'play') {
       body = quizState.mode === 'flash' ? renderFlashPlay()
         : (quizState.mode === 'match' ? renderMatchPlay()
-          : (quizState.mode === 'scrabble' ? renderScrabblePlay() : renderMcqPlay()));
+          : (quizState.mode === 'board' ? renderBoardPlay() : renderMcqPlay()));
     } else if (quizState.screen === 'summary') {
       body = renderQuizSummary();
     } else {
-      const introCount = quizState.mode === 'scrabble' ? scrabblePool(elig).length : elig.length;
+      const introCount = elig.length;
       body = renderQuizIntro(quizState.mode, introCount, dueCount, list.length, sentenceNoAnswer);
     }
     quizRoot.innerHTML = `<div class="quiz-head">
@@ -2869,35 +3265,60 @@
     if (mp) { matchPromptClick(mp); return true; }
     const ma = target.closest('[data-match-answer]');
     if (ma) { matchAnswerClick(ma); return true; }
-    const st = target.closest('[data-scrabble-tile]');
-    if (st) { scrabblePlace(Number(st.dataset.scrabbleTile)); return true; }
-    const ss = target.closest('[data-scrabble-slot]');
-    if (ss) { scrabbleRemoveAt(Number(ss.dataset.scrabbleSlot)); return true; }
-    if (target.closest('[data-scrabble-shuffle]')) { scrabbleShuffle(); return true; }
-    if (target.closest('[data-scrabble-hint]')) { scrabbleHint(); return true; }
-    if (target.closest('[data-scrabble-giveup]')) { scrabbleGiveUp(); return true; }
+    const bcell = target.closest('[data-board-cell]');
+    if (bcell) { boardCellClick(Number(bcell.dataset.boardCell)); return true; }
+    const brack = target.closest('[data-board-rack]');
+    if (brack) { boardRackClick(Number(brack.dataset.boardRack)); return true; }
+    const bstage = target.closest('[data-board-stage]');
+    if (bstage) {
+      const bg = quizState.boardGame;
+      if (bg && bg.turn === 'player' && !bg.busy && !bg.ended) {
+        bg.place.tiles.splice(Number(bstage.dataset.boardStage), 1);
+        renderQuiz();
+      }
+      return true;
+    }
+    const bdir = target.closest('[data-board-dir]');
+    if (bdir) {
+      const bg = quizState.boardGame;
+      if (bg) { bg.place.dir = bdir.dataset.boardDir === 'V' ? 'V' : 'H'; renderQuiz(); }
+      return true;
+    }
+    const bbl = target.closest('[data-board-blankletter]');
+    if (bbl) {
+      const bg = quizState.boardGame;
+      if (bg) {
+        const blank = bg.place.tiles.find((t) => !t.ch);
+        if (blank) blank.ch = (bbl.dataset.boardBlankletter || '').toLowerCase();
+        renderQuiz();
+      }
+      return true;
+    }
+    if (target.closest('[data-board-confirm]')) { boardConfirmPlay(); return true; }
+    if (target.closest('[data-board-exchange-confirm]')) { boardExchangeConfirm(); return true; }
+    if (target.closest('[data-board-exchange-mode]')) {
+      const bg = quizState.boardGame;
+      if (bg && bg.turn === 'player' && !bg.busy && !bg.ended) {
+        bg.place.exchangeMode = !bg.place.exchangeMode;
+        if (bg.place.exchangeMode) bg.place.tiles = [];
+        else bg.place.exchangeIds = [];
+        renderQuiz();
+      }
+      return true;
+    }
+    if (target.closest('[data-board-shuffle-rack]')) {
+      const bg = quizState.boardGame;
+      if (bg && bg.turn === 'player' && !bg.busy) { bg.racks.player = shuffle(bg.racks.player); renderQuiz(); }
+      return true;
+    }
+    if (target.closest('[data-board-pass]')) { boardPass(); return true; }
+    if (target.closest('[data-board-clear]')) {
+      const bg = quizState.boardGame;
+      if (bg) { bg.place.tiles = []; bg.place.start = -1; bg.place.exchangeIds = []; renderQuiz(); }
+      return true;
+    }
     return false;
   }
-
-  // Scrabble keyboard play: typing a letter places the first matching
-  // unused tile; Backspace takes back the last placed tile.
-  document.addEventListener('keydown', (e) => {
-    if (quizState.mode !== 'scrabble' || quizState.screen !== 'play' || state.view !== 'quiz' || quizState.locked) return;
-    const el = e.target instanceof HTMLElement ? e.target : null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-    const s = quizState.scrabble;
-    if (!s) return;
-    if (e.key === 'Backspace') {
-      e.preventDefault();
-      scrabbleRemoveAt(s.placed.length - 1);
-      return;
-    }
-    if (/^[a-zA-Z]$/.test(e.key)) {
-      const want = e.key.toLowerCase();
-      const tile = s.tiles.find((t) => !t.used && t.ch.toLowerCase() === want);
-      if (tile) { e.preventDefault(); scrabblePlace(tile.id); }
-    }
-  });
 
   /* ============================================================
      Main lookup
