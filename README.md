@@ -62,11 +62,12 @@ Refresh the offline data by re-downloading and rebuilding (see "Offline dictiona
 
 The top-bar **Review game** button opens practice over the words in **Saved words** — nothing else is quizzed. Direction is mixed by saved language: an English word asks for its Chinese meaning, a Chinese word asks for its English gloss. Saved sentences are quizzed too: after a sentence lookup, the first word in the sentence that exists in the offline dictionary becomes the question ("In this sentence, what does *run* mean?"). A sentence with no dictionary word yet stays in the saved list but is not quizzable. Entries saved by older versions get a quiz answer derived from their stored meaning.
 
-Three modes, all over the same saved pool:
+Four modes, all over the same saved pool (Scrabble uses the subset that can be unscrambled):
 
 - **Multiple choice** — pick the right meaning from up to 4 choices (distractors come from other saved words, preferring the same language/direction). 10 words per round, due words first. Correct: 10 XP, plus a combo bonus of +2 XP per consecutive correct answer (max +10). Wrong answers reset the combo and show the correct answer.
 - **Flashcards** — flip one card at a time (up to 20 due words), say the meaning in your head, then grade yourself: **Got it** (+5 XP) or **Missed it** (0 XP).
 - **Matching** — 6 words matched to their meanings against the clock. A clean pair earns 8 XP, a pair found after a miss 4 XP, plus a speed bonus of up to +30 XP for finishing quickly.
+- **Scrabble** — read the meaning, then tap the scrambled letter tiles (or type on a keyboard) in the right order to spell the word; Chinese entries unscramble character tiles. 10 words per round, due words first. A clean first try earns 15 XP plus the combo bonus (max +10); solving after a wrong attempt earns 10 XP; a hint (places one correct letter) earns 8 XP; “Show answer” counts as a miss. Wrong guesses reset the combo and the word comes back sooner, as in the other modes.
 
 Scheduling is simple spaced repetition (Leitner boxes), stored per saved entry (`qBox`, `qDue`, `qReps`, `qHits`, `qMiss` in `wordlens.saved.v1`):
 

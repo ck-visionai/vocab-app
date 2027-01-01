@@ -1478,6 +1478,48 @@ main {
 .quiz-grade-miss.is-armed, .quiz-grade-miss { color: var(--coral); }
 .quiz-flip { width: 100%; margin-top: 12px; min-height: 50px; justify-content: center; }
 .quiz-hint { color: var(--coral); text-align: center; font-size: .9rem; margin: 10px 0 0; }
+.quiz-scrabble-sentence { margin: 4px 0 0; color: var(--ink-2); font-size: .92rem; line-height: 1.5; }
+.scrabble-slots { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 6px; }
+.scrabble-slot {
+  width: 50px;
+  min-height: 56px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, .75);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 1.35rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.scrabble-slot.is-empty { border-style: dashed; background: transparent; box-shadow: none; cursor: default; }
+.scrabble-slot.is-wrong { border-color: var(--coral); background: var(--coral-soft); animation: quiz-shake .3s ease; }
+.scrabble-slot.is-empty span { display: none; }
+.scrabble-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 4px; }
+.scrabble-tile {
+  width: 50px;
+  min-height: 56px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--coral), var(--gold));
+  color: #2A1608;
+  font-family: inherit;
+  font-size: 1.35rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 10px 22px -10px rgba(228, 87, 46, .65);
+  transition: transform .15s, opacity .15s;
+}
+.scrabble-tile.zh { font-family: var(--font-zh); font-weight: 600; }
+.scrabble-tile:active { transform: scale(.94); }
+.scrabble-tile:disabled { opacity: .22; cursor: default; box-shadow: none; }
+.scrabble-controls { justify-content: center; margin-top: 14px; }
 .quiz-match-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
 .quiz-match-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .quiz-match-btn {

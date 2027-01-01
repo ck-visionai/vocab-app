@@ -2118,7 +2118,7 @@
     mode: 'mcq', screen: 'home', summaryMode: '',
     queue: [], idx: 0, choices: [], locked: false, picked: '', lastXp: 0, flipped: false,
     correct: 0, answered: 0, combo: 0, bestCombo: 0, earned: 0, missed: [],
-    summaryTime: 0, summaryBonus: 0, match: null, timerId: null,
+    summaryTime: 0, summaryBonus: 0, match: null, timerId: null, scrabble: null,
   };
 
   function shuffle(arr) {
@@ -2332,6 +2332,147 @@
     quizState.choices = e ? quizChoices(e) : [];
   }
 
+  // Scrabble: unscramble the tiles of a saved word (English letters or
+  // Chinese characters), given its meaning as the hint.
+  function scrabbleWordFor(entry) {
+    if (!entry) return '';
+    const w = cleanText(entry.kind === 'sentence' ? (entry.quizWord || '') : entry.term);
+    if (entry.lang === 'zh') return /^[\u3400-\u9FFF]{2,6}$/.test(w) ? w : '';
+    return /^[A-Za-z]{3,14}$/.test(w) ? w : '';
+  }
+
+  function scrabblePool(list) {
+    return quizEligible(list).filter((x) => scrabbleWordFor(x));
+  }
+
+  function prepareScrabble() {
+    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
+    const word = entry ? scrabbleWordFor(entry) : '';
+    if (!entry || !word) { quizState.scrabble = null; return; }
+    const target = entry.lang === 'zh' ? word : word.toLowerCase();
+    const chars = entry.lang === 'zh' ? [...word] : target.split('');
+    let tiles = chars.map((ch, i) => ({ id: i, ch, used: false }));
+    let guard = 0;
+    do {
+      tiles = shuffle(tiles);
+      guard += 1;
+    } while (guard < 12 && tiles.map((t) => t.ch).join('') === target);
+    quizState.scrabble = { word: target, tiles, placed: [], attempts: 0, hintUsed: false, wrongFlash: false };
+  }
+
+  function scrabblePlace(tileId) {
+    const s = quizState.scrabble;
+    if (!s || quizState.locked) return;
+    const tile = s.tiles.find((t) => t.id === tileId);
+    if (!tile || tile.used) return;
+    tile.used = true;
+    s.placed.push(tile.id);
+    s.wrongFlash = false;
+    if (s.placed.length === s.tiles.length) {
+      checkScrabble();
+      return;
+    }
+    renderQuiz();
+  }
+
+  function scrabbleRemoveAt(pos) {
+    const s = quizState.scrabble;
+    if (!s || quizState.locked) return;
+    const id = s.placed[pos];
+    if (id === undefined) return;
+    const tile = s.tiles.find((t) => t.id === id);
+    if (tile) tile.used = false;
+    s.placed.splice(pos, 1);
+    s.wrongFlash = false;
+    renderQuiz();
+  }
+
+  function checkScrabble() {
+    const s = quizState.scrabble;
+    if (!s || quizState.locked || s.placed.length !== s.tiles.length) return;
+    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
+    if (!entry) { quizAdvance(); return; }
+    const guess = s.placed.map((id) => (s.tiles.find((t) => t.id === id) || {}).ch || '').join('');
+    if (guess === s.word) {
+      let xp;
+      if (s.hintUsed) {
+        xp = 8;
+      } else if (s.attempts === 0) {
+        quizState.combo += 1;
+        quizState.bestCombo = Math.max(quizState.bestCombo, quizState.combo);
+        xp = 15 + Math.min(10, (quizState.combo - 1) * 2);
+      } else {
+        xp = 10;
+      }
+      quizState.locked = true;
+      quizState.picked = s.word;
+      quizState.lastXp = xp;
+      quizState.answered += 1;
+      quizState.correct += 1;
+      quizState.earned += xp;
+      recordQuizResult(entry.term, true, xp);
+      renderQuiz();
+      spawnConfettiBurst(18);
+    } else {
+      s.attempts += 1;
+      s.wrongFlash = true;
+      quizState.combo = 0;
+      if (s.attempts === 1 && !quizState.missed.includes(entry.term)) quizState.missed.push(entry.term);
+      renderQuiz();
+    }
+  }
+
+  function scrabbleGiveUp() {
+    const s = quizState.scrabble;
+    if (!s || quizState.locked) return;
+    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
+    if (!entry) { quizAdvance(); return; }
+    quizState.combo = 0;
+    if (!quizState.missed.includes(entry.term)) quizState.missed.push(entry.term);
+    quizState.locked = true;
+    quizState.picked = '';
+    quizState.lastXp = 0;
+    quizState.answered += 1;
+    recordQuizResult(entry.term, false, 0);
+    renderQuiz();
+  }
+
+  function scrabbleHint() {
+    const s = quizState.scrabble;
+    if (!s || quizState.locked) return;
+    let pos = s.placed.findIndex((id, i) => {
+      const t = s.tiles.find((x) => x.id === id);
+      return !t || t.ch !== s.word[i];
+    });
+    if (pos === -1) pos = s.placed.length;
+    if (pos >= s.word.length) return;
+    // Free every tile from the first wrong slot onward, then place the
+    // correct tile for that slot from the unused tray.
+    for (let i = s.placed.length - 1; i >= pos; i--) {
+      const t = s.tiles.find((x) => x.id === s.placed[i]);
+      if (t) t.used = false;
+    }
+    s.placed.length = pos;
+    const want = s.word[pos];
+    const tile = s.tiles.find((t) => !t.used && t.ch === want);
+    if (!tile) return;
+    tile.used = true;
+    s.placed.push(tile.id);
+    s.hintUsed = true;
+    s.wrongFlash = false;
+    if (s.placed.length === s.tiles.length) { checkScrabble(); return; }
+    renderQuiz();
+  }
+
+  function scrabbleShuffle() {
+    const s = quizState.scrabble;
+    if (!s || quizState.locked) return;
+    const used = s.tiles.filter((t) => t.used);
+    const unused = shuffle(s.tiles.filter((t) => !t.used));
+    s.tiles = [...used, ...unused];
+    renderQuiz();
+  }
+
   function startMatchRound() {
     const items = pickQuizQueue(6);
     if (items.length < 2) { quizState.match = null; quizState.screen = 'home'; return; }
@@ -2348,7 +2489,8 @@
 
   function startQuiz(mode) {
     stopMatchTimer();
-    quizState.mode = (mode === 'flash' || mode === 'match') ? mode : 'mcq';
+    quizState.mode = (mode === 'flash' || mode === 'match' || mode === 'scrabble') ? mode : 'mcq';
+    quizState.scrabble = null;
     quizState.screen = 'play';
     quizState.idx = 0; quizState.correct = 0; quizState.answered = 0;
     quizState.combo = 0; quizState.bestCombo = 0; quizState.earned = 0;
@@ -2361,8 +2503,13 @@
       return;
     }
     quizState.match = null;
-    quizState.queue = pickQuizQueue(quizState.mode === 'flash' ? 20 : 10).map((x) => x.term);
-    prepareCurrentChoices();
+    if (quizState.mode === 'scrabble') {
+      quizState.queue = pickQuizQueue(10, scrabblePool()).map((x) => x.term);
+      prepareScrabble();
+    } else {
+      quizState.queue = pickQuizQueue(quizState.mode === 'flash' ? 20 : 10).map((x) => x.term);
+      prepareCurrentChoices();
+    }
     renderQuiz();
   }
 
@@ -2370,6 +2517,7 @@
     quizState.idx += 1;
     quizState.locked = false; quizState.picked = ''; quizState.flipped = false; quizState.lastXp = 0;
     if (quizState.idx >= quizState.queue.length) finishQuizRound(quizState.mode);
+    else if (quizState.mode === 'scrabble') prepareScrabble();
     else prepareCurrentChoices();
     renderQuiz();
   }
@@ -2537,9 +2685,59 @@
     </div>`;
   }
 
+  function renderScrabblePlay() {
+    const total = quizState.queue.length;
+    if (!total) return '<p class="empty">No words to unscramble yet. Look up and save a few words first.</p>';
+    const entry = pickByTerm(quizState.queue[quizState.idx] || '');
+    const s = quizState.scrabble;
+    if (!entry || !s) return '<p class="empty">That word was removed from your saved list.</p><button type="button" class="ghost-btn" data-quiz-home>Back to review choices</button>';
+    const badge = entry.kind === 'sentence' ? 'Sentence' : (entry.pos ? posLabel(entry.pos) : 'Word');
+    const langName = entry.lang === 'zh' ? '中文' : 'English';
+    const hintHtml = entry.kind === 'sentence'
+      ? `<p class="quiz-sub">In this sentence, unscramble the word that means:</p><p class="quiz-scrabble-sentence" lang="${entry.lang === 'zh' ? 'zh-Hans' : 'en'}">“${esc(entry.term)}”</p><p class="quiz-answer-text" lang="${entry.answerLang === 'zh' ? 'zh-Hans' : 'en'}">${esc(entry.answer)}</p>`
+      : `<p class="quiz-sub">Unscramble the tiles to spell the ${langName} word that means:</p><p class="quiz-answer-text" lang="${entry.answerLang === 'zh' ? 'zh-Hans' : 'en'}">${esc(entry.answer)}</p>`;
+    const slotEls = [];
+    for (let i = 0; i < s.tiles.length; i++) {
+      const id = s.placed[i];
+      if (id === undefined) {
+        slotEls.push('<span class="scrabble-slot is-empty" aria-hidden="true"></span>');
+      } else {
+        const tile = s.tiles.find((t) => t.id === id);
+        slotEls.push(`<button type="button" class="scrabble-slot${s.wrongFlash ? ' is-wrong' : ''}" data-scrabble-slot="${i}" aria-label="Remove ${esc(tile ? tile.ch : '')} from slot ${i + 1}"><span lang="${entry.lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(tile ? tile.ch : '')}</span></button>`);
+      }
+    }
+    const tileEls = s.tiles.map((t) =>
+      `<button type="button" class="scrabble-tile${entry.lang === 'zh' ? ' zh' : ''}" data-scrabble-tile="${t.id}" lang="${entry.lang === 'zh' ? 'zh-Hans' : 'en'}" aria-label="Place letter ${esc(t.ch)}"${t.used ? ' disabled' : ''}><span>${esc(t.ch)}</span></button>`).join('');
+    let feedback = '';
+    if (quizState.locked) {
+      const wasCorrect = quizState.picked === s.word;
+      const head = wasCorrect
+        ? `Correct! You spelled “${esc(s.word)}”. +${quizState.lastXp} XP`
+        : `The word is: <strong>${esc(s.word)}</strong>`;
+      const detail = entry.detail && entry.detail !== entry.answer ? `<span class="quiz-detail">${esc(entry.detail)}</span>` : '';
+      feedback = `<div class="quiz-feedback ${wasCorrect ? 'is-good' : 'is-bad'}" role="status"><p>${head}</p>${detail}<button type="button" class="btn-go quiz-next" data-quiz-next>${quizState.idx + 1 >= total ? 'See results' : 'Next word'}</button></div>`;
+    } else if (s.wrongFlash) {
+      feedback = '<p class="quiz-hint" role="status">Not quite — tap a tile in the answer slots to take it back, then try again.</p>';
+    }
+    const controls = quizState.locked ? '' : `<div class="quiz-grade-row scrabble-controls">
+      <button type="button" class="ghost-btn" data-scrabble-shuffle>Shuffle tiles</button>
+      <button type="button" class="ghost-btn" data-scrabble-hint>Hint: place a letter (−XP)</button>
+      <button type="button" class="ghost-btn quiz-grade-miss" data-scrabble-giveup>Show answer</button>
+    </div>`;
+    return `${quizProgressHtml(total)}<div class="quiz-prompt">
+      <div class="badges"><span class="badge badge-${entry.lang}">${langName}</span><span class="badge badge-kind">${esc(badge)}</span></div>
+      ${hintHtml}
+      ${canListen && entry.kind !== 'sentence' ? listenButton({ text: s.word, lang: entry.lang }, true) : ''}
+    </div>
+    <div class="scrabble-slots" aria-label="Your answer">${slotEls.join('')}</div>
+    <div class="scrabble-tiles" aria-label="Available tiles">${tileEls}</div>
+    ${controls}
+    ${feedback}`;
+  }
+
   function renderQuizSummary() {
     const mode = quizState.summaryMode || quizState.mode;
-    const modeName = mode === 'flash' ? 'Flashcards' : (mode === 'match' ? 'Matching' : 'Multiple choice');
+    const modeName = mode === 'flash' ? 'Flashcards' : (mode === 'match' ? 'Matching' : (mode === 'scrabble' ? 'Scrabble' : 'Multiple choice'));
     const total = quizState.answered || 0;
     const acc = total ? Math.round((quizState.correct / total) * 100) : 0;
     const missed = unique(quizState.missed || []);
@@ -2575,15 +2773,16 @@
       mcq: 'See a saved word and pick its meaning. Correct answers build a combo for bonus XP; missed words come back sooner.',
       flash: 'Flip each card, say the meaning in your head, then grade yourself honestly. “Got it” moves the word later; “Missed it” brings it back soon.',
       match: 'Match each word to its meaning against the clock. Clean pairs earn more XP than pairs found after a miss.',
+      scrabble: 'Read the meaning, then tap the scrambled letter tiles in the right order to spell the word. A clean first try earns the most XP — a hint costs a few XP, and “Show answer” counts as a miss.',
     }[mode] || '';
-    const label = { mcq: 'Multiple choice', flash: 'Flashcards', match: 'Matching' }[mode] || 'Review';
-    const needMore = mode !== 'flash' && eligCount < 2;
+    const label = { mcq: 'Multiple choice', flash: 'Flashcards', match: 'Matching', scrabble: 'Scrabble' }[mode] || 'Review';
+    const needMore = (mode === 'match' || mode === 'mcq') && eligCount < 2;
     const sentenceNote = sentenceNoAnswer ? ` ${sentenceNoAnswer} saved sentence${sentenceNoAnswer === 1 ? '' : 's'} without a dictionary word yet ${sentenceNoAnswer === 1 ? 'is' : 'are'} not quizzable.` : '';
     return `<div class="quiz-intro">
       <p>${esc(desc)}</p>
       <p class="fine">${eligCount} quizzable saved entr${eligCount === 1 ? 'y' : 'ies'} · ${dueCount} due for review.${sentenceNote}</p>
       ${needMore
-        ? '<p class="fine">Save at least 2 quizzable words to play this mode (flashcards work with one).</p>'
+        ? '      <p class="fine">Save at least 2 quizzable words to play this mode (flashcards and Scrabble work with one).</p>'
         : `<button type="button" class="btn-go quiz-start" data-quiz-start="${mode}">Start ${esc(label)}</button>`}
     </div>`;
   }
@@ -2599,17 +2798,20 @@
     const p = loadProgress();
     const lp = levelProgress(p.xp || 0);
     const acc = p.answered ? Math.round((p.hits / p.answered) * 100) : 0;
-    const tabs = [['mcq', 'Multiple choice'], ['flash', 'Flashcards'], ['match', 'Matching']]
+    const tabs = [['mcq', 'Multiple choice'], ['flash', 'Flashcards'], ['match', 'Matching'], ['scrabble', 'Scrabble']]
       .map(([k, label]) => `<button type="button" class="quiz-tab${quizState.mode === k ? ' is-active' : ''}" data-quiz-tab="${k}" aria-pressed="${quizState.mode === k}">${label}</button>`)
       .join('');
     const levelNote = lp.next === null ? 'Top level reached.' : `${lp.next - (p.xp || 0)} XP to level ${lp.level + 1}`;
     let body = '';
     if (quizState.screen === 'play') {
-      body = quizState.mode === 'flash' ? renderFlashPlay() : (quizState.mode === 'match' ? renderMatchPlay() : renderMcqPlay());
+      body = quizState.mode === 'flash' ? renderFlashPlay()
+        : (quizState.mode === 'match' ? renderMatchPlay()
+          : (quizState.mode === 'scrabble' ? renderScrabblePlay() : renderMcqPlay()));
     } else if (quizState.screen === 'summary') {
       body = renderQuizSummary();
     } else {
-      body = renderQuizIntro(quizState.mode, elig.length, dueCount, list.length, sentenceNoAnswer);
+      const introCount = quizState.mode === 'scrabble' ? scrabblePool(elig).length : elig.length;
+      body = renderQuizIntro(quizState.mode, introCount, dueCount, list.length, sentenceNoAnswer);
     }
     quizRoot.innerHTML = `<div class="quiz-head">
         <h2 class="quiz-title">${SPARK_SVG} Review game</h2>
@@ -2667,8 +2869,35 @@
     if (mp) { matchPromptClick(mp); return true; }
     const ma = target.closest('[data-match-answer]');
     if (ma) { matchAnswerClick(ma); return true; }
+    const st = target.closest('[data-scrabble-tile]');
+    if (st) { scrabblePlace(Number(st.dataset.scrabbleTile)); return true; }
+    const ss = target.closest('[data-scrabble-slot]');
+    if (ss) { scrabbleRemoveAt(Number(ss.dataset.scrabbleSlot)); return true; }
+    if (target.closest('[data-scrabble-shuffle]')) { scrabbleShuffle(); return true; }
+    if (target.closest('[data-scrabble-hint]')) { scrabbleHint(); return true; }
+    if (target.closest('[data-scrabble-giveup]')) { scrabbleGiveUp(); return true; }
     return false;
   }
+
+  // Scrabble keyboard play: typing a letter places the first matching
+  // unused tile; Backspace takes back the last placed tile.
+  document.addEventListener('keydown', (e) => {
+    if (quizState.mode !== 'scrabble' || quizState.screen !== 'play' || state.view !== 'quiz' || quizState.locked) return;
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    const s = quizState.scrabble;
+    if (!s) return;
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      scrabbleRemoveAt(s.placed.length - 1);
+      return;
+    }
+    if (/^[a-zA-Z]$/.test(e.key)) {
+      const want = e.key.toLowerCase();
+      const tile = s.tiles.find((t) => !t.used && t.ch.toLowerCase() === want);
+      if (tile) { e.preventDefault(); scrabblePlace(tile.id); }
+    }
+  });
 
   /* ============================================================
      Main lookup
