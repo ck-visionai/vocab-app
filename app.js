@@ -1298,6 +1298,9 @@
       // Examples load without translations (offline dictionaries carry none).
       state.samples = { model, samples, lang, word, zh };
       renderSamplesBody(samples, lang, word);
+      // Remember the first shown example on the saved entry (if this
+      // word is saved) so Print/Download exports can include it.
+      if (samples.length) updateSavedEntry(word, { example: cleanText(samples[0].text).slice(0, 300) });
     } catch (_) {
       if (req === state.requestId) renderSamplesBody(null, lang, word);
     }
@@ -1686,6 +1689,7 @@
             answerLang: (x.answerLang === 'zh' || x.answerLang === 'en') ? x.answerLang : '',
             detail: typeof x.detail === 'string' ? cleanText(x.detail).slice(0, 180) : '',
             phon: typeof x.phon === 'string' ? cleanText(x.phon).slice(0, 120) : '',
+            example: typeof x.example === 'string' ? cleanText(x.example).slice(0, 300) : '',
             quizWord: typeof x.quizWord === 'string' ? cleanText(x.quizWord).slice(0, 80) : '',
             qBox: Math.max(0, Math.min(5, Math.floor(Number(x.qBox) || 0))),
             qDue: Number(x.qDue) || 0,
@@ -1750,6 +1754,7 @@
       answerLang: qa.answerLang,
       detail: qa.detail,
       phon: cleanText(model.phonetic || '').slice(0, 120),
+      example: cleanText(model.example || '').slice(0, 300),
       quizWord: '',
       qBox: 0, qDue: 0, qReps: 0, qHits: 0, qMiss: 0,
     };
@@ -1765,6 +1770,7 @@
         entry.detail = existing.detail || entry.detail; entry.quizWord = existing.quizWord || '';
       }
       if (!entry.phon && existing.phon) entry.phon = existing.phon;
+      if (!entry.example && existing.example) entry.example = existing.example;
     }
     const list = all.filter((x) => x.term.toLowerCase() !== key);
     list.unshift(entry);
@@ -1923,11 +1929,13 @@
     const meaningEl = $('#exportOptMeaning');
     const phonEl = $('#exportOptPhon');
     const posEl = $('#exportOptPos');
+    const exampleEl = $('#exportOptExample');
     const layoutEl = document.querySelector('input[name="exportLayout"]:checked');
     return {
       meaning: !meaningEl || meaningEl.checked,
       phon: !phonEl || phonEl.checked,
       pos: !!(posEl && posEl.checked),
+      example: !exampleEl || exampleEl.checked,
       columns: !!layoutEl && layoutEl.value === 'columns',
     };
   }
@@ -1948,15 +1956,21 @@
       const rows = groups[lang];
       if (!rows.length) continue;
       html += `<h2>${lang === 'zh' ? '中文' : 'English'} (${rows.length})</h2>`;
+      const showSecondCol = opts.meaning || opts.example;
       if (opts.columns) {
-        html += '<table><thead><tr><th>Word</th>' + (opts.meaning ? '<th>Meaning</th>' : '') + '</tr></thead><tbody>';
+        html += '<table><thead><tr><th>Word</th>' + (showSecondCol ? '<th>Meaning</th>' : '') + '</tr></thead><tbody>';
         for (const x of rows) {
           html += `<tr><td><span class="print-term" lang="${lang === 'zh' ? 'zh-Hans' : 'en'}">${esc(x.term)}</span>`
             + (opts.phon && x.phon ? `<span class="print-phon">${esc(x.phon)}</span>` : '')
             + (opts.pos && x.pos ? `<span class="print-pos">${esc(posLabel(x.pos))}</span>` : '')
-            + '</td>'
-            + (opts.meaning ? `<td>${esc(x.meaning || '')}</td>` : '')
-            + '</tr>';
+            + '</td>';
+          if (showSecondCol) {
+            html += '<td>'
+              + (opts.meaning && x.meaning ? `${esc(x.meaning)}` : '')
+              + (opts.example && x.example ? `<span class="print-example">“${esc(x.example)}”</span>` : '')
+              + '</td>';
+          }
+          html += '</tr>';
         }
         html += '</tbody></table>';
       } else {
@@ -1965,6 +1979,7 @@
             + (opts.phon && x.phon ? `<span class="print-phon">${esc(x.phon)}</span>` : '')
             + (opts.pos && x.pos ? `<span class="print-pos">${esc(posLabel(x.pos))}</span>` : '')
             + (opts.meaning && x.meaning ? `<span class="print-meaning">${esc(x.meaning)}</span>` : '')
+            + (opts.example && x.example ? `<span class="print-example">“${esc(x.example)}”</span>` : '')
             + '</div>';
         }
       }
@@ -1980,7 +1995,7 @@
       + 'table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;padding:7px 9px;text-align:left;vertical-align:top}th{background:#f2eefc}'
       + '.print-row{padding:8px 0;border-bottom:1px solid #e3ddf2}.print-term{font-weight:700;font-size:15px}'
       + '.print-phon{color:#777;font-size:12px;margin-left:8px}.print-pos{color:#999;font-size:11px;text-transform:uppercase;margin-left:6px}'
-      + '.print-meaning{display:block;margin-top:2px}'
+      + '.print-meaning{display:block;margin-top:2px}.print-example{display:block;margin-top:3px;color:#555;font-style:italic}'
       + `</style></head><body>${inner}</body></html>`;
   }
 
@@ -3154,6 +3169,61 @@
       navigator.serviceWorker.register('sw.js').catch(() => {});
     });
   }
+
+  // Install banner: Android/Chrome fires beforeinstallprompt when the
+  // install criteria are met; iOS Safari has no such event, so there
+  // we show a one-line hint instead. Dismissal lasts for the session.
+  const INSTALL_DISMISSED_KEY = 'wordlens.installDismissed.v1';
+  let deferredInstallPrompt = null;
+  const installBannerEl = $('#installBanner');
+  const installBannerTextEl = $('#installBannerText');
+  const installBannerBtnEl = $('#installBannerBtn');
+  const installBannerCloseEl = $('#installBannerClose');
+  const isStandaloneApp = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const installDismissed = () => {
+    try { return sessionStorage.getItem(INSTALL_DISMISSED_KEY) === '1'; } catch (_) { return false; }
+  };
+  function showInstallBanner(mode) {
+    if (!installBannerEl || isStandaloneApp() || installDismissed()) return;
+    if (installBannerTextEl) {
+      installBannerTextEl.textContent = mode === 'ios'
+        ? 'To install WordLens: tap Share, then “Add to Home Screen”.'
+        : 'Install WordLens for offline use — it works like an app, no app store needed.';
+    }
+    if (installBannerBtnEl) installBannerBtnEl.hidden = mode !== 'android';
+    installBannerEl.hidden = false;
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    showInstallBanner('android');
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    if (installBannerEl) installBannerEl.hidden = true;
+  });
+  if (installBannerBtnEl) {
+    installBannerBtnEl.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      try { await promptEvent.prompt(); } catch (_) { /* ignore */ }
+      try { await promptEvent.userChoice; } catch (_) { /* ignore */ }
+      if (installBannerEl) installBannerEl.hidden = true;
+    });
+  }
+  if (installBannerCloseEl) {
+    installBannerCloseEl.addEventListener('click', () => {
+      if (installBannerEl) installBannerEl.hidden = true;
+      try { sessionStorage.setItem(INSTALL_DISMISSED_KEY, '1'); } catch (_) { /* ignore */ }
+    });
+  }
+  (() => {
+    const ua = navigator.userAgent || '';
+    const isIosDevice = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isSafariBrowser = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+    if (isIosDevice && isSafariBrowser) showInstallBanner('ios');
+  })();
 
   setLangPref(storedLangPref());
   renderSaved();

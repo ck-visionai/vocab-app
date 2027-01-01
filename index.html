@@ -43,6 +43,14 @@
     </div>
   </header>
 
+  <div id="installBanner" class="install-banner" hidden>
+    <span class="install-banner-text" id="installBannerText">Install WordLens for offline use.</span>
+    <button type="button" class="btn-go install-banner-btn" id="installBannerBtn">Install</button>
+    <button type="button" class="install-banner-close" id="installBannerClose" aria-label="Dismiss install prompt">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+
   <main>
     <div id="searchView">
     <section class="hero" aria-labelledby="heroTitle">
@@ -160,6 +168,7 @@
         <legend>Show on the sheet</legend>
         <label><input type="checkbox" id="exportOptMeaning" checked> Meaning</label>
         <label><input type="checkbox" id="exportOptPhon" checked> Pronunciation / pinyin</label>
+        <label><input type="checkbox" id="exportOptExample" checked> Example sentence</label>
         <label><input type="checkbox" id="exportOptPos"> Word type</label>
       </fieldset>
       <fieldset class="export-fieldset">
@@ -174,7 +183,7 @@
         <button type="button" class="btn-go" id="exportWordBtn">Download Word</button>
         <button type="button" class="ghost-btn" id="exportPrintBtn">Print / Save as PDF</button>
       </div>
-      <p class="fine">Word downloads as a .doc you can open in Word; Print sends the same sheet to your printer or “Save as PDF”. Example sentences are not saved with words yet, so they are not included.</p>
+      <p class="fine">Word downloads as a .doc you can open in Word; Print sends the same sheet to your printer or “Save as PDF”. Example sentences are included when one was shown for that word.</p>
     </div>
   </dialog>
 

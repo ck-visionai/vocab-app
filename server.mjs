@@ -76,7 +76,8 @@ const server = http.createServer(async (req, res) => {
   const parts = rel.split(path.sep);
   const routeTop = pathname.split('/').filter(Boolean)[0] || '';
   const PRIVATE_DIRS = new Set(['scripts', 'node_modules', 'public']);
-  if (parts.some((p) => p.startsWith('.')) || rel === 'server.mjs' || rel === 'package.json' || rel === 'package-lock.json' || PRIVATE_DIRS.has(routeTop)) {
+  const isAssetLinks = rel === '.well-known/assetlinks.json';
+  if ((parts.some((p) => p.startsWith('.')) && !isAssetLinks) || rel === 'server.mjs' || rel === 'package.json' || rel === 'package-lock.json' || PRIVATE_DIRS.has(routeTop)) {
     send(res, 404, 'Not Found');
     return;
   }

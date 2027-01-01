@@ -1,12 +1,14 @@
 /* WordLens service worker — installable, offline-capable PWA.
    App shell is cached on install; dictionary JSON files are cached
    on first use (cache-first), so after the first online lookup per
-   language the app works fully offline. Bump CACHE_VERSION whenever
-   the shell files change incompatibly; stale-while-revalidate below
-   otherwise picks up deploys on the next load.
+   language the app works fully offline. The build stamps
+   CACHE_VERSION with a hash of the shell files (see
+   scripts/build.mjs), so every shell-changing deploy gets a fresh
+   cache automatically; stale-while-revalidate below also picks up
+   deploys on the next load. Local dev (no build) uses the -dev name.
    External services (Tatoeba examples, TTS audio, online dictionary)
    are NOT intercepted: they stay online-only, same-origin only here. */
-const CACHE_VERSION = 'wordlens-v1';
+const CACHE_VERSION = 'wordlens-dev';
 const CORE_ASSETS = [
   '/',
   '/index.html',
