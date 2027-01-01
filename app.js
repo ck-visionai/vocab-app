@@ -2114,8 +2114,20 @@
   const QUIZ_KEY = 'wordlens.quiz.v1';
   const SRS_INTERVALS_MS = [0, 86400000, 3 * 86400000, 7 * 86400000, 14 * 86400000, 30 * 86400000];
   const XP_LEVELS = [0, 100, 250, 500, 900, 1400, 2100, 3000, 4200, 5800];
+  function storedScrabbleDifficulty() {
+    try {
+      const v = localStorage.getItem('wordlens.scrabbleDifficulty.v1');
+      return (v === 'easy' || v === 'expert') ? v : 'hard';
+    } catch (_) { return 'hard'; }
+  }
+  function boardDiffHint(diff) {
+    if (diff === 'easy') return 'Easy: the computer plays short, low-scoring words and sometimes misses its turn.';
+    if (diff === 'expert') return 'Expert: the computer hunts premium squares and long words, and always plays its strongest move.';
+    return 'Hard: the computer plays its best-scoring move each turn.';
+  }
+
   const quizState = {
-    mode: 'mcq', screen: 'home', summaryMode: '',
+    mode: 'mcq', screen: 'home', summaryMode: '', boardDifficulty: storedScrabbleDifficulty(),
     queue: [], idx: 0, choices: [], locked: false, picked: '', lastXp: 0, flipped: false,
     correct: 0, answered: 0, combo: 0, bestCombo: 0, earned: 0, missed: [],
     summaryTime: 0, summaryBonus: 0, match: null, timerId: null, boardGame: null, boardLoading: false,
@@ -2789,7 +2801,10 @@
   function cpuTakeTurn() {
     const bg = quizState.boardGame;
     if (!bg || bg.ended || bg.turn !== 'cpu') return;
-    const play = findCpuPlay(bg);
+    // Easy mode: the computer sometimes overlooks a move entirely and
+    // spends its turn exchanging or passing instead.
+    const overlooks = (quizState.boardDifficulty || 'hard') === 'easy' && Math.random() < 0.25;
+    const play = overlooks ? null : findCpuPlay(bg);
     bg.busy = false;
     if (play) {
       applyBoardPlay(bg, 'cpu', play.newTiles, play);
@@ -2852,18 +2867,18 @@
   function findCpuPlay(bg) {
     if (!boardDictSet || !boardWordsByLen) return null;
     const rack = bg.racks.cpu;
-    let best = null;
+    const diff = quizState.boardDifficulty || 'hard';
+    const maxLen = diff === 'expert' ? 12 : 8;
+    const plays = [];
     const consider = (newTiles) => {
       if (!newTiles || !newTiles.length) return;
       const res = computeBoardPlay(bg.board, newTiles);
       if (!res.valid) return;
-      if (!best || res.score > best.score || (res.score === best.score && Math.random() < 0.25)) {
-        best = { newTiles: newTiles.map((t) => ({ ...t })), ...res };
-      }
+      plays.push({ newTiles: newTiles.map((t) => ({ ...t })), ...res });
     };
     const boardEmpty = !bg.board.some(Boolean);
     if (boardEmpty) {
-      for (let len = 2; len <= 8; len++) {
+      for (let len = 2; len <= maxLen; len++) {
         for (const word of boardWordsByLen[len] || []) {
           if (!canFormWord(word, rack)) continue;
           for (let off = 0; off < word.length; off++) {
@@ -2876,46 +2891,81 @@
           }
         }
       }
-      return best;
+    } else {
+      // Anchor cells: occupied cells plus their empty neighbours. Spans
+      // must touch an anchor, which keeps generation fast and connected.
+      const anchors = new Set();
+      bg.board.forEach((cell, idx) => {
+        if (!cell) return;
+        anchors.add(idx);
+        const r = Math.floor(idx / 15);
+        const c = idx % 15;
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const rr = r + dr;
+          const cc = c + dc;
+          if (rr >= 0 && rr < 15 && cc >= 0 && cc < 15) anchors.add(rr * 15 + cc);
+        }
+      });
+      const tryLine = (cells) => {
+        if (!cells.some((idx) => anchors.has(idx))) return;
+        const len = cells.length;
+        const pattern = cells.map((idx) => (bg.board[idx] ? bg.board[idx].ch : null));
+        for (const word of boardWordsByLen[len] || []) {
+          let ok = true;
+          for (let i = 0; i < len; i++) {
+            if (pattern[i] && pattern[i] !== word[i]) { ok = false; break; }
+          }
+          if (!ok) continue;
+          consider(tilesForWordOnLine(bg, cells, word));
+        }
+      };
+      for (let len = 2; len <= maxLen; len++) {
+        for (let r = 0; r < 15; r++) {
+          for (let c0 = 0; c0 + len <= 15; c0++) {
+            tryLine(Array.from({ length: len }, (_, i) => r * 15 + c0 + i));
+          }
+        }
+        for (let c = 0; c < 15; c++) {
+          for (let r0 = 0; r0 + len <= 15; r0++) {
+            tryLine(Array.from({ length: len }, (_, i) => (r0 + i) * 15 + c));
+          }
+        }
+      }
     }
-    // Anchor cells: occupied cells plus their empty neighbours. Spans
-    // must touch an anchor, which keeps generation fast and connected.
-    const anchors = new Set();
-    bg.board.forEach((cell, idx) => {
-      if (!cell) return;
-      anchors.add(idx);
-      const r = Math.floor(idx / 15);
-      const c = idx % 15;
-      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const rr = r + dr;
-        const cc = c + dc;
-        if (rr >= 0 && rr < 15 && cc >= 0 && cc < 15) anchors.add(rr * 15 + cc);
-      }
-    });
-    const tryLine = (cells) => {
-      if (!cells.some((idx) => anchors.has(idx))) return;
-      const len = cells.length;
-      const pattern = cells.map((idx) => (bg.board[idx] ? bg.board[idx].ch : null));
-      for (const word of boardWordsByLen[len] || []) {
-        let ok = true;
-        for (let i = 0; i < len; i++) {
-          if (pattern[i] && pattern[i] !== word[i]) { ok = false; break; }
+    if (!plays.length) return null;
+    if (diff === 'easy') {
+      // Weak play: short words only (when available), chosen from the
+      // lowest-scoring quarter of everything it could legally play.
+      let pool = plays.filter((x) => x.mainWord.length <= 5);
+      if (!pool.length) pool = plays;
+      pool.sort((a, b) => a.score - b.score);
+      const cut = pool.slice(0, Math.max(1, Math.ceil(pool.length * 0.25)));
+      return cut[Math.floor(Math.random() * cut.length)];
+    }
+    if (diff === 'expert') {
+      // Strongest play, with a preference for landing tiles on
+      // triple/double word squares (board control).
+      const preference = (play) => {
+        let bonus = 0;
+        for (const t of play.newTiles) {
+          const prem = BOARD_PREMIUMS.get(t.r * 15 + t.c);
+          if (prem === 'TW') bonus += 6;
+          else if (prem === 'DW') bonus += 4;
         }
-        if (!ok) continue;
-        consider(tilesForWordOnLine(bg, cells, word));
+        return play.score + bonus;
+      };
+      let bestPlay = plays[0];
+      let bestPref = preference(bestPlay);
+      for (const play of plays) {
+        const v = preference(play);
+        if (v > bestPref || (v === bestPref && Math.random() < 0.25)) { bestPlay = play; bestPref = v; }
       }
-    };
-    for (let len = 2; len <= 8; len++) {
-      for (let r = 0; r < 15; r++) {
-        for (let c0 = 0; c0 + len <= 15; c0++) {
-          tryLine(Array.from({ length: len }, (_, i) => r * 15 + c0 + i));
-        }
-      }
-      for (let c = 0; c < 15; c++) {
-        for (let r0 = 0; r0 + len <= 15; r0++) {
-          tryLine(Array.from({ length: len }, (_, i) => (r0 + i) * 15 + c));
-        }
-      }
+      return bestPlay;
+    }
+    // Hard (default): best-scoring legal play, ties broken at random.
+    let best = plays[0];
+    for (const play of plays) {
+      if (play.score > best.score || (play.score === best.score && Math.random() < 0.25)) best = play;
     }
     return best;
   }
@@ -3089,7 +3139,7 @@
       : `<button type="button" class="btn-go" data-board-confirm${preview.result && preview.result.valid && myTurn ? '' : ' disabled'}>Play word${preview.result && preview.result.valid ? ` · ${preview.result.score} pts` : ''}</button>`;
     return `<div class="board-scorebar">
         <span class="quiz-chip">You <strong>${bg.scores.player}</strong></span>
-        <span class="fine">Bag ${bg.bag.length} tiles</span>
+        <span class="fine">Bag ${bg.bag.length} tiles · ${esc((quizState.boardDifficulty || 'hard')[0].toUpperCase() + quizState.boardDifficulty.slice(1))}</span>
         <span class="quiz-chip">Computer <strong>${bg.scores.cpu}</strong></span>
       </div>
       <p class="board-log" role="status">${esc(bg.log[0] || '')}</p>
@@ -3123,6 +3173,7 @@
           <span class="quiz-chip">You <strong>${fin.player}</strong></span>
           <span class="quiz-chip">Computer <strong>${fin.cpu}</strong></span>
           <span class="quiz-chip">+${bg.xpEarned} XP earned</span>
+          <span class="quiz-chip">${esc((quizState.boardDifficulty || 'hard')[0].toUpperCase() + quizState.boardDifficulty.slice(1))} mode</span>
         </div>
         ${bg.log && bg.log[0] ? `<p class="quiz-summary-sub">${esc(bg.log[0])}</p>` : ''}
         <div class="quiz-grade-row">
@@ -3174,9 +3225,19 @@
     const countLine = mode === 'board'
       ? '<p class="fine">You vs the computer · most points wins when the tile bag runs out or six scoreless turns pass.</p>'
       : `<p class="fine">${eligCount} quizzable saved entr${eligCount === 1 ? 'y' : 'ies'} · ${dueCount} due for review.${sentenceNote}</p>`;
+    const diffSelector = mode === 'board'
+      ? `<p class="export-label" id="boardDiffLabel">Difficulty</p>
+      <div class="export-scope" role="group" aria-labelledby="boardDiffLabel">
+        <button type="button" class="export-scope-btn" data-board-diff="easy" aria-pressed="${quizState.boardDifficulty === 'easy'}">Easy</button>
+        <button type="button" class="export-scope-btn" data-board-diff="hard" aria-pressed="${quizState.boardDifficulty === 'hard'}">Hard</button>
+        <button type="button" class="export-scope-btn" data-board-diff="expert" aria-pressed="${quizState.boardDifficulty === 'expert'}">Expert</button>
+      </div>
+      <p class="fine">${esc(boardDiffHint(quizState.boardDifficulty))}</p>`
+      : '';
     return `<div class="quiz-intro">
       <p>${esc(desc)}</p>
       ${countLine}
+      ${diffSelector}
       ${needMore
         ? '      <p class="fine">Save at least 2 quizzable words to play this mode (flashcards work with one).</p>'
         : `<button type="button" class="btn-go quiz-start" data-quiz-start="${mode}">Start ${esc(label)}</button>`}
@@ -3234,6 +3295,14 @@
       showView('quiz');
       renderQuiz();
       window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+      return true;
+    }
+    const boardDiff = target.closest('[data-board-diff]');
+    if (boardDiff) {
+      const v = boardDiff.dataset.boardDiff;
+      quizState.boardDifficulty = (v === 'easy' || v === 'expert') ? v : 'hard';
+      try { localStorage.setItem('wordlens.scrabbleDifficulty.v1', quizState.boardDifficulty); } catch (_) { /* ignore */ }
+      renderQuiz();
       return true;
     }
     const tab = target.closest('[data-quiz-tab]');
